@@ -402,13 +402,14 @@ def replica_rows(db: sqlite3.Connection, rebalances: list[str], occ_names: dict)
             ld, src, ts = chosen[reb][fam]
             for t, name in db.execute("SELECT ticker, name FROM wb_rows WHERE source = ? "
                                       "AND ts = ?", (src, ts)):
-                on.setdefault(t, {})[fam] = (ld, name, ts)
+                # keyed by the normalized symbol: BRK/B, BRK.B and BRKB are one
+                on.setdefault(norm(t), {})[fam] = (ld, name, ts, t)
             if fam == "occ":
                 eff = dict(db.execute("SELECT ticker, effective FROM wb_effective "
                                       "WHERE source = ? AND ts = ?", (src, ts)).fetchall())
-        for t, fams in on.items():
+        for fams in on.values():
             first = next(f for f in FAMILY_ORDER if f in fams)
-            name = fams[first][1]
+            name, t = fams[first][1], fams[first][3]
             newest = max(v[0] for v in fams.values())
             out.append({"date": reb, "ticker": t, "list_name": name,
                         "lists": ",".join(f for f in FAMILY_ORDER if f in fams),
@@ -425,7 +426,7 @@ def replica_rows(db: sqlite3.Connection, rebalances: list[str], occ_names: dict)
         # the hold-out) shows with weeklies since before the date (Ian,
         # 2026-11-30): they stand in for the archive's gaps. Flagged.
         for t, (e, ts) in effective_before(effective, reb).items():
-            if t in on:
+            if norm(t) in on:
                 continue
             name = occ_name.get(t)
             out.append({"date": reb, "ticker": t, "list_name": name, "lists": "occ_effective",
