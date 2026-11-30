@@ -482,6 +482,11 @@ def step_build(args) -> None:
                 or out.execute("SELECT vo, cl, hi, lo FROM q.daily WHERE code = ? AND date = ?",
                                (code, d)).fetchone())
 
+    def in_sample(d: str) -> str:
+        # qgmi's own fetch_status runs to its fetch date (2026); a date after
+        # the cut-off would reveal hold-out-period events (qgmi's rule)
+        return d if d <= through else "after the in-sample period"
+
     out.execute("CREATE TABLE bar_gaps (rebalance_date TEXT NOT NULL, code TEXT NOT NULL, "
                 "ticker TEXT, reason TEXT NOT NULL, detail TEXT, "
                 "PRIMARY KEY (rebalance_date, code))")
@@ -495,7 +500,8 @@ def step_build(args) -> None:
             st = status.get(code)
             out.execute("INSERT INTO bar_gaps VALUES (?, ?, ?, ?, ?)",
                         (d, code, ticker, reason,
-                         f"bars {st[1]}..{st[2]}" if st and st[1] else None))
+                         f"bars {in_sample(st[1])}..{in_sample(st[2])}"
+                         if st and st[1] else None))
     cols = [c for c in IG_COLUMNS if c != "code"]
     out.execute("CREATE TABLE ig_margins (rebalance_date TEXT NOT NULL, code TEXT NOT NULL, "
                 "ig_code TEXT, renamed_on TEXT, age_days INTEGER, " + ", ".join(cols)
