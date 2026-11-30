@@ -1,119 +1,118 @@
 # qgmi optionable-replica extract: schema and caveats
 
 For the qgmi analysis project. Answers its request
-`qgmi/proposals/eodhd2-ot-replica.md`. The file is
-`qgmi_otreplica_2026-11-29.db`, read-only, built by eodhd2's
-`scripts/build_qgmi_otreplica.py`. `extract_info` records the build:
-commit, the four source files with their sha1, and the rule. It's a small
-add-on to `qgmi_insample_2026-10-29.db`, not a rebuild: join the two on
-`code` and `date`.
+`qgmi/proposals/eodhd2-ot-replica.md` and the 2026-11-30 follow-up. The
+file is `qgmi_otreplica_2026-11-30.db`, read-only, built by eodhd2's
+`scripts/build_qgmi_otreplica.py`; it replaces `qgmi_otreplica_2026-11-29.db`.
+`extract_info` records the build: commit, the four source files with their
+sha1, and the rule. It's an add-on to `qgmi_insample_2026-10-29.db`, not a
+rebuild: join the two on `code` and `date`.
 
 ## What the replica is
 
-Point-in-time for every one of the 70 rebalance dates (2019-01-02 to
-2024-10-01). On each date the replica is **the stocks on Cboe's list of
-available weekly options in force on that date**, filtered to common
-stock:
+For each of the 70 rebalance dates (2019-01-02 to 2024-10-01): **the
+stocks with weekly options on that date**, by the exchanges' own lists,
+filtered to common stock. The daily capture (`scripts/get_optionable.py`)
+runs the same rule from 2026-11-30 (`weekly_members` view), so this is
+what live use would get.
 
-- **The list in force** is the newest archived copy of Cboe's own weeklys
-  list dated strictly before the rebalance date. eodhd2's daily capture
-  only starts 2026-11-26, so the history comes from the Internet Archive's
-  Wayback Machine, which holds 68 full copies from 2018-06 to 2024-09
-  (36 are used). The URL of each one used is in `replica_lists`.
-- **Its date** is the list's own "As Of" date where it states one (the
-  2019-2020 page), otherwise the capture date. Either way the list was
-  public by then.
-- **How old it is** varies (`list_age_days`): median 31 days, 35 dates at
-  31 days or less, 11 dates over 90 days (the longest 190 days, for
-  2024-04-01). Those 11 are 2021-11-01, 2022-05-02, 2022-06-01,
-  2023-07-03, 2023-08-01, 2023-09-01, 2024-01-02, 2024-02-01, 2024-03-01,
-  2024-04-01 and 2024-09-03. Overlap with Optionable Tickers falls as
-  the list ages (below), so testing the fresh dates separately is
-  worthwhile.
-- **Membership** (`member = 1`): EODHD types the symbol as Common Stock,
-  it isn't an ADR by name, and it isn't an index option. This is the same
-  rule as the daily capture (`scripts/get_optionable.py`) restricted to
-  weekly options, so it's what live use would run. Fields used:
-  - `eodhd_type`, from EODHD's current and delisted US symbol lists
-    (fetched 2026-11-29), so a stock delisted since is kept (182 of
-    the 828 member codes are on the delisted list). The classification
-    itself is today's. Where EODHD's current symbol is now another
-    security (EODHD's FB is no longer Facebook), the list's own name decides, and
-    `eodhd_type` is `Common Stock (list)` (6 tickers);
-  - `adr`, from the ticker's names on any archived list, EODHD's name and
-    OCC's current name, counted only where the name is the same issuer's
-    (61 tickers);
-  - `index_option`: the name reads as an index (SPX, RUT, OEX...;
-    15 tickers);
-  - no exchange filter: EODHD's exchange is today's, and a stock that has
-    since moved OTC (SRNE) was exchange-listed at the time.
-- **`has_weeklies`** is 1 on every row: being on the list is the replica's
-  weekly-options flag. There is no `avg_days_between` (the lists don't
-  give expiries per stock).
+### The lists
+
+eodhd2's daily capture only started in 2026-11, so the history comes from
+copies archived by the Internet Archive's Wayback Machine: 86 full lists
+from 2018-06 to 2024-09, in four families (54 are used):
+
+| family | source | archived copies |
+|---|---|---|
+| `cboe` | Cboe's list of available weeklys (2018-2024; its symbol directory of weeklys from 2021) | 68 |
+| `occ` | OCC's weekly options summary: every exchange, with each symbol's effective date | 5 (2021-06, 2022-01, 2022-10, 2023-09, 2024-09) |
+| `nyse_arca` | NYSE Arca's short-term options page | 6 (2019-07, 2019-11, 2021-05, 2021-09, 2022-07, 2024-09) |
+| `nyse_american` | NYSE American's short-term options page | 7 (2019-07, 2019-11, 2021-05, 2021-09, 2023-03, 2024-06, 2024-09) |
+
+No archived list was found for Nasdaq's exchanges (PHLX, ISE), MIAX or BOX.
+OCC's list covers every exchange's weeklies.
+
+### Membership on a date (Ian, 2026-11-30)
+
+- **Listed:** the ticker is on a family's list in force: that family's
+  newest copy dated strictly before the date (the list's own "As Of" date
+  where it states one, else the capture date). A family's list counts
+  only while it is at most 120 days old; the freshest list in force always
+  counts. Without the cap, an old list keeps stocks that have since lost
+  their weeklies (NYSE Arca's 2022-07 list would still count in 2024).
+- **Or by OCC's effective date** (`via_effective = 1`): an OCC list captured
+  after the date, but still before 2024-10-01, shows the stock's weekly
+  options effective since before it. This stands in for the archive's
+  gaps: the stocks qgmi found missing all had weeklies weeks or months
+  before the next archived list. It uses a list published after the date,
+  about a fact that was public on it. Live use doesn't need it, since the
+  daily capture is always fresh. Filter on `via_effective = 0` for a
+  replica built strictly from lists dated before each date.
+- **Common stock:** EODHD types the symbol as Common Stock (current and
+  delisted lists, fetched 2026-11-29, so stocks delisted since are kept;
+  192 of the 891 member codes are on the delisted list). Where EODHD's
+  current symbol is now another security, the list's own names decide
+  (`eodhd_type = 'Common Stock (list)'`, 6 tickers).
+- **Not an index option** (`index_option`; 17 tickers such as SPX, RUT,
+  OEX).
+- **ADRs are kept** (qgmi, 2026-11-30). `adr` marks them (62 member
+  tickers). OT keeps only three of them: IEP, MT and PSNY.
+- `has_weeklies` is 1 on every row.
 
 ## Tables
 
 | Table | Key | Contents |
 |---|---|---|
-| `ot_replica` | `date, ticker` | Every ticker on the list in force on each rebalance date (42,438 rows, 1,048 tickers): `code` (EODHD form, as in the in-sample extract), `has_weeklies`, `member`, `list_source`, `list_capture` (Wayback timestamp), `list_date`, `list_age_days`, `list_name` (the list's own name for it), `eodhd_listing` (`current`/`delisted`/NULL if EODHD lists neither), `eodhd_type`, `reused_symbol`, `adr`, `index_option`. Members: 32,756 rows, 828 codes. |
-| `replica_lists` | `list_source, list_capture` | The 36 lists used: Wayback URL, `list_date`, `as_of`, `n_tickers`. |
-| `daily` | `code, timestamp` | EODHD daily bars (the in-sample extract's contract) for the 16 member codes not in the in-sample extract, from 400 days before each one's first replica date to 2024-11-04 (8,939 rows). |
-| `fetch_status` | `code` | Those codes' fetches (17: 16 ok; PCLN has no data under that symbol, since EODHD keeps Priceline's history under BKNG). |
-| `bar_gaps` | `rebalance_date, code` | Every member with no usable bar on a rebalance date, whether its bars are in this file or the in-sample one (710 rows); reasons as in the in-sample extract. 98% of member-dates have a bar. Dates after the in-sample period are written as "after the in-sample period". |
-| `ig_margins` | `rebalance_date, code` | IG's row for every member on every rebalance date where an IG file exists (15,694 rows, 33 dates), chosen as in the in-sample extract. |
-| `overlap` | `date` | The acceptance check: Optionable Tickers `has_weeklies = 1` against replica members, raw and after the $50m notional filter ((high + low + close) / 3 x volume on the date). |
+| `ot_replica` | `date, ticker` | Every ticker listed on each date (43,734 rows, 1,059 tickers): `code` (EODHD form), `has_weeklies`, `member`, `lists` (the families it's on, or `occ_effective`), `list_captures` (family:Wayback timestamp), `list_date` (its newest list, or the effective date), `list_age_days`, `list_name`, `occ_effective` (from the OCC list, if any), `via_effective`, `eodhd_listing`, `eodhd_type`, `reused_symbol`, `adr`, `index_option`. Members: 36,335 rows, 891 codes (668 rows and 285 codes via effective dates; 2,638 rows are ADRs). |
+| `lists_in_force` | `date, family` | The lists that count on each date, with `age_days`. |
+| `replica_lists` | `list_source, list_capture` | The 54 lists used: Wayback URL, `list_date`, `as_of`, `n_tickers`. |
+| `daily` | `code, timestamp` | EODHD daily bars (the in-sample extract's contract) for the 68 member codes not in the in-sample extract, from 400 days before each one's first replica date to 2024-11-04 (75,238 rows). |
+| `fetch_status` | `code` | Those codes' fetches (67 ok; PCLN has no data under that symbol, since EODHD keeps Priceline's history under BKNG). |
+| `bar_gaps` | `rebalance_date, code` | Every member with no usable bar on a rebalance date, its bars here or in the in-sample extract (835 rows); reasons as in the in-sample extract. 97.7% of member-dates have a bar. Dates after the in-sample period read "after the in-sample period". |
+| `ig_margins` | `rebalance_date, code` | IG's row for every member on every rebalance date with an IG file (17,528 rows, 33 dates), chosen as in the in-sample extract. |
+| `overlap` | `date` | Optionable Tickers (`has_weeklies = 1`) against replica members, raw and after the $50m notional filter; `list_age_days` is the freshest list in force. |
 | `extract_info` | `key` | Build details. |
 
 | `bar_gaps.reason` | rows | codes |
 |---|---:|---:|
-| `before_first_bar` | 432 | 26 |
-| `after_last_bar` | 218 | 67 |
-| `zero_volume` | 47 | 9 |
+| `before_first_bar` | 458 | 28 |
+| `after_last_bar` | 299 | 83 |
+| `zero_volume` | 65 | 11 |
 | `no_bars` | 13 | 1 |
 
 ## Overlap with Optionable Tickers
 
-Jaccard share of OT's weekly-options stocks and the replica's members,
-median over the 70 dates (full table in `overlap`):
+Median Jaccard over the 70 dates (full table in `overlap`):
 
-| list age | dates | raw | after $50m |
-|---|---:|---:|---:|
-| all | 70 | 0.912 | 0.968 |
-| 31 days or less | 35 | 0.935 | 0.984 |
-| 32-90 days | 24 | 0.906 | 0.965 |
-| over 90 days | 11 | 0.777 | 0.925 |
+| | all members | without ADRs |
+|---|---:|---:|
+| raw | 0.877 | 0.933 |
+| after $50m | 0.923 | 0.985 |
 
-Lowest: 0.739 raw, 0.888 after $50m.
+By the freshest list's age (all members): 31 days or less, 39 dates,
+0.884 / 0.928; 32-90 days, 22 dates, 0.871 / 0.917; over 90 days, 9 dates,
+0.778 / 0.890. The 9 are 2022-05-02, 2022-06-01, 2023-07-03, 2023-08-01,
+2023-09-01, 2024-01-02, 2024-02-01, 2024-03-01 and 2024-04-01.
 
-**Why they differ.** Of the 34,015 OT weekly-options stock-dates, 31,598
-are replica members. The rest:
-- **2,260 aren't on Cboe's list at all.** Cboe's list seems to cover
-  weekly options listed on Cboe, not on every exchange. ORCL, SO and
-  DELL are in OT's weeklies but missing from the 2018-12 list, and many
-  others are recent listings on a stale list.
-- **101 are ADRs** that OT keeps (MT on every date).
-- **56 have no EODHD listing** (DWAC, WISH).
-
-The replica's own extras are mostly:
-- **ADRs whose names never said ADR** on a list (YY, CTRP, NQ, LK, VNET:
-  2018-2020 names were plain);
-- **renamed or merged symbols** (PCLN, DWDP, UTX, AGN);
-- **a few stocks OT omits** (KKR, CHK, THC).
+**Why they differ.** Of OT's 34,015 weekly-options stock-dates, 32,494 are
+members. 1,464 are on no list, and 57 are listed but excluded (no EODHD
+listing, or not typed as stock). The replica's 3,841 member-dates not in
+OT are mostly ADRs (2,533); the rest (1,308) are stocks OT leaves out,
+renamed symbols, and stale lists.
 
 ## Caveats
 
 - **Not identical to OT by construction.** Alphanume doesn't publish its
-  method, and Cboe's list misses some exchanges' weeklies.
-- **Stale lists**: on the 11 dates above, stocks that gained weeklies
-  since the list are missing and those that lost them are still in.
-- **Today's classification**: EODHD's types and OCC's names are as of
-  2026-11. A stock's type rarely changes, but a reused symbol can mislead;
-  `reused_symbol` and `bar_gaps` (`before_first_bar`) mark the cases
-  found.
-- **Survivorship**: none from the lists themselves, which are as Cboe
-  published them. Delisted stocks are kept wherever EODHD's delisted list
-  has them. 19 listed tickers are on neither EODHD list and so can't be
-  members (some are index options, e.g. XSP; others, like DWAC and WISH,
-  are stocks EODHD doesn't list).
-- **Hold-out**: nothing dated after 2024-10-01 apart from bars to
-  2024-11-04; no list captured after 2024-10-01 was fetched.
+  method. Some of OT's weekly-options stocks are on no archived list.
+- **Lists are sparse before 2021** for the other families (NYSE twice in
+  2019, OCC from 2021-06). Effective dates fill gaps only for stocks still
+  listed by OCC's next archived copy.
+- **Effective dates assume continuity:** a stock that started weeklies
+  before the date, lost them, and regained them would show the later
+  start, so it would be left out rather than wrongly added.
+- **Today's classification:** EODHD's types and OCC's names are as of
+  2026-11; `reused_symbol` and `bar_gaps` (`before_first_bar`) mark the
+  reused symbols found.
+- **Hold-out:** nothing dated after 2024-10-01 apart from bars to
+  2024-11-04; no list captured after 2024-10-01 was fetched or used,
+  including for effective dates.

@@ -2504,7 +2504,10 @@ Alphanume's last snapshot (2026-10-01, 3,533 tickers), the first capture
 about what Alphanume's own list changed over two months (08-03 to 10-01:
 50 out, 37 in); most are renames, takeovers and new listings since 10-01,
 and about 10 are ADRs Alphanume kept (AZN). `has_weeklies` comes from
-Cboe's weeklys list (548 eligible, against Alphanume's 557).
+Cboe's weeklys list (548 eligible, against Alphanume's 557). From 2026-11-30 it means on any of
+Cboe's, OCC's or NYSE Arca's/American's weekly lists, and `weekly_member`
+marks qgmi's universe (weeklies, listed common stock, ADRs kept, index
+options out; see "Optionable history from archived Cboe lists").
 `avg_days_between` isn't available for the US (it would need per-symbol
 expiry data). OCC writes class shares without the dot (BRKB); they're
 matched to EODHD's BRK-B.
@@ -2568,6 +2571,36 @@ $50m filter (0.935 and 0.984 on lists 31 days old or less).
   2018-2020 page.
 
 Delivered as `qgmi_otreplica_2026-11-29.db` with `doc/QGMI_OTREPLICA.md`.
+
+**Follow-up (2026-11-30): other exchanges' weeklies, ADRs kept.** qgmi's
+test passed on returns (correlation 0.983, growth and drawdown within
+noise) but failed on stock matching: the same top 5 in 63% of months
+against 80% needed. All 31 missing top-5 stock-dates were OT stocks
+missing from the replica, never a ranking difference.
+- **Sources added:** OCC's weekly options summary (every exchange, with
+  each symbol's effective date; archived 2021-06 to 2024-09) and NYSE
+  Arca's and NYSE American's short-term options pages (2019-2024). No
+  archived list was found for Nasdaq's exchanges, MIAX or BOX.
+- **Union of lists, any family:** qgmi's spec, each family's newest list
+  of any age, lowered overlap (0.81): old lists keep stocks that lost
+  their weeklies.
+- **Decision (Ian):**
+  - a family's list counts while at most 120 days old (the freshest
+    always counts);
+  - stocks whose weeklies began before the date by a later OCC list's
+    effective date (captured before the hold-out) are added and flagged
+    `via_effective`. These stand in for archive gaps, which live use
+    doesn't have.
+- **ADRs are kept** (qgmi's request; OT itself keeps only IEP, MT and
+  PSNY).
+- **Result:** all 31 are members (11 via NYSE lists, 3 MT, 17 via effective
+  dates). Overlap 0.877, or 0.923 after $50m; without ADRs 0.933 and
+  0.985, the closest yet.
+- **Daily capture:** `get_optionable.py` now captures the three new lists
+  too. `has_weeklies` is "on any list"; `weekly_member` (view
+  `weekly_members`) is qgmi's universe.
+
+Delivered as `qgmi_otreplica_2026-11-30.db`, replacing the 2026-11-29 one.
 
 ---
 

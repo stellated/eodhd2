@@ -710,8 +710,9 @@ it; IG's row under the old symbol is then dropped as a reused listing).
 
 Weekdays at 18:30 New York (`eodhd-optionable.timer` →
 `ops/run_optionable.sh`): downloads OCC's option underlyings, Cboe's
-symbol directory and weeklys list (US), ASX's derivatives master list
-(AU), and EODHD's US/AU symbol lists, into `~/data/optionable.db`
+symbol directory, the weekly-options lists of Cboe, OCC and NYSE
+Arca/American (US; the last three from 2026-11-30), ASX's derivatives
+master list (AU), and EODHD's US/AU symbol lists, into `~/data/optionable.db`
 (copied to `onedrive:.../mars/optionable.db` after each run; raw files
 to `mars/optionable_raw/<date>/`). Tables: `captures` (one row per
 source per day: bytes, sha1, rows, `as_of`, archive path, error),
@@ -724,7 +725,8 @@ captured daily".
 ## scripts/build_qgmi_otreplica.py — weeklys replica for qgmi's in-sample months (added 2026-11-29)
 
 Point-in-time weekly-options universe for qgmi's 70 rebalance dates, from
-Wayback captures of Cboe's weeklys lists. Steps:
+Wayback captures of the weeklys lists of Cboe, OCC and NYSE Arca/American
+(lists at most 120 days old, plus OCC effective dates). Steps:
 - `lists`: captures (raw bodies in `wb_captures`, parsed rows in
   `wb_rows`) and EODHD's current and delisted US symbol lists
   (`eodhd_lists`), into `~/data/otreplica.db`.
