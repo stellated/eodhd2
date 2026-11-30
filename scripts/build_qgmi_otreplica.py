@@ -198,12 +198,15 @@ def same_issuer(a: str | None, b: str | None) -> bool:
 
 
 def classify(ticker: str, list_name: str | None, current: dict, delisted: dict,
-             other_names: list[str] = (), index: bool = False) -> dict:
+             other_names: list[str] = (), index: bool = False,
+             occ_name: str | None = None) -> dict:
     """EODHD match and membership for one listed weeklys ticker.
     current / delisted: {code: symbol dict} from EODHD's lists.
-    other_names: the ticker's names elsewhere (other archived lists, OCC's
-    current list); they count towards the ADR test only for the same
-    issuer. index: the ticker reads as an index option on some list."""
+    other_names: the ticker's names on the other archived lists; occ_name:
+    OCC's current name for the symbol (may be a later issuer). Both count
+    towards the ADR test only for the same issuer, and only the archived
+    names towards the fund test. index: the ticker reads as an index option
+    on some list."""
     listing, s = None, None
     for name, table in (("current", current), ("delisted", delisted)):
         s = table.get(ticker) or table.get(norm(ticker))
@@ -222,7 +225,7 @@ def classify(ticker: str, list_name: str | None, current: dict, delisted: dict,
         eodhd_type, reused = "Common Stock (list)", 1
     adr = bool(ADR_RE.search(list_name or "")) or any(
         n and ADR_RE.search(n) and same_issuer(n, list_name)
-        for n in [eodhd_name, *other_names])
+        for n in [eodhd_name, occ_name, *other_names])
     index = index or bool(list_name and INDEX_RE.search(list_name))
     code = f"{s['Code']}.US" if s else f"{ticker.replace('.', '-').replace('/', '-')}.US"
     member = bool(s and eodhd_type in ("Common Stock", "Common Stock (list)")
@@ -324,9 +327,9 @@ def replica_rows(db: sqlite3.Connection, rebalances: list[str], occ_names: dict)
                                   (src, ts)):
             out.append({"date": reb, "ticker": t, "list_name": name, "list_source": src,
                         "list_capture": ts, "list_date": ld, "list_age_days": age,
-                        **classify(t, name, current, delisted,
-                                   [*all_names.get(norm(t), ()), occ_names.get(norm(t))],
-                                   any(INDEX_RE.search(n) for n in all_names.get(norm(t), ())))})
+                        **classify(t, name, current, delisted, sorted(all_names.get(norm(t), ())),
+                                   any(INDEX_RE.search(n) for n in all_names.get(norm(t), ())),
+                                   occ_names.get(norm(t)))})
     return out
 
 

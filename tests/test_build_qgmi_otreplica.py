@@ -72,3 +72,6 @@ def test_classify_membership():
     # reused symbol: EODHD's current ETFX is a fund, the list's ETFX a company
     reused = classify("ETFX", "Facebook Inc.", current, {})
     assert (reused["member"], reused["reused_symbol"]) == (1, 1)
+    # OCC's current name may be a later issuer's fund: not used for the fund test
+    lazr = classify("ETFX", "Luminar Tech Inc", current, {}, [], occ_name="Some Fund ETF")
+    assert lazr["member"] == 1
