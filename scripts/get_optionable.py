@@ -6,7 +6,10 @@ Tickers snapshots, whose captured history ends at 2026-10-01.
 Sources (no history is served by any of them, so a day not captured is
 lost; hence daily, not monthly):
 - US: OCC's list of option underlyings (all US exchanges), Cboe's symbol
-  directory, and Cboe's list of available weeklys.
+  directory, and the weekly-options lists of Cboe, OCC (every exchange,
+  with each symbol's effective date) and NYSE Arca / American (the last
+  three added 2026-11-30 for qgmi: Cboe's list misses weeklies listed only
+  elsewhere).
 - AU: ASX's derivatives master list, every option series listed on ASX.
 - EODHD's exchange symbol lists (US, AU; 1 call each), to classify each
   underlying the same day (Common Stock / ETF / ..., exchange, name).
@@ -18,7 +21,11 @@ Every download is checked for its expected header, gzipped unchanged into
   AMEX (EODHD's classification), not an ADR (by name), listed by OCC.
   Matched to Alphanume's 2026-10-01 snapshot (checked 2026-11-25), it
   kept 3,522 symbols against 3,533, 3,480 in both, about what Alphanume's
-  own list changed over the two months between.
+  own list changed over the two months between. `has_weeklies`: on any of
+  the four weeklys lists (`weeklies_lists` says which; Cboe's only before
+  2026-11-30). `weekly_member`: qgmi's universe, weekly options and
+  listed common stock with ADRs kept and index options out (view
+  `weekly_members`; NULL before 2026-11-30).
 - au_underlyings: per underlying and product type (OS = options over
   stock, LE = low exercise price options, OI = index), series and
   expiry counts, `has_weeklies`, `avg_days_between`. `eligible` = OS over
@@ -68,15 +75,30 @@ SOURCES = {
                      "csv", "List of Available Weekly Options"),
     "asx_master": ("AU", "https://www2.asx.com.au/data/data/ASXCLDerivativesMasterList.csv",
                    "csv", '"BusDate","Market","ASXCode","Underlying"'),
+    # Other exchanges' weeklies (added 2026-11-30, qgmi): Cboe's list misses
+    # weeklies listed only elsewhere. OCC's file covers every exchange and
+    # gives each symbol's effective date.
+    "occ_weeklys": ("US", "https://marketdata.theocc.com/weekly-options?action=download",
+                    "csv", "Active Weekly Options Summary"),
+    "nyse_arca_weeklys": ("US", "https://www.nyse.com/products/options-nyse-arca-short-term",
+                          "html", None),
+    "nyse_american_weeklys": ("US", "https://www.nyse.com/products/"
+                              "options-nyse-american-short-term", "html", None),
 }
+WEEKLY_SOURCES = {"cboe_weeklys": "cboe", "occ_weeklys": "occ", "nyse_arca_weeklys": "nyse_arca",
+                  "nyse_american_weeklys": "nyse_american"}
 EODHD_LISTS = {"eodhd_us": "US", "eodhd_au": "AU"}
 MIN_ROWS = {"occ": 3000, "cboe_dir": 2000, "cboe_weeklys": 100, "asx_master": 10000,
-            "eodhd_us": 20000, "eodhd_au": 1500}
+            "eodhd_us": 20000, "eodhd_au": 1500, "occ_weeklys": 300, "nyse_arca_weeklys": 300,
+            "nyse_american_weeklys": 300}
 
 US_EXCHANGES = {"NYSE", "NASDAQ", "AMEX", "NYSE MKT"}
 ADR_RE = re.compile(r"\bADRS?\b|\bADS\b|DEPOSITARY|DEPOSITORY|SPONSORED|"
                     r"NEW YORK REGISTRY|NY REGISTRY", re.I)
 TICKER_RE = re.compile(r"[A-Z][A-Z0-9./]{0,6}")
+# Index options on the weeklys lists: the name ends in "Index" ("S&P 100
+# Index (American style)", "CBOE Mini S&P Index Options").
+INDEX_RE = re.compile(r"\bindex\b(\s*\([\w -]*\)|\s+options)?\s*$", re.I)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS captures (
@@ -90,6 +112,7 @@ CREATE TABLE IF NOT EXISTS us_symbols (
     occ_name TEXT, cboe_name TEXT,
     code TEXT, eodhd_type TEXT, eodhd_exchange TEXT, eodhd_name TEXT,
     adr INTEGER NOT NULL, eligible INTEGER NOT NULL,
+    weeklies_lists TEXT, occ_effective TEXT, weekly_member INTEGER,
     PRIMARY KEY (capture_date, symbol));
 CREATE TABLE IF NOT EXISTS au_underlyings (
     capture_date TEXT NOT NULL, as_of TEXT, underlying TEXT NOT NULL,
@@ -107,6 +130,10 @@ CREATE VIEW optionable AS
     UNION ALL
     SELECT capture_date, 'AU', underlying, code, has_weeklies, avg_days_between
       FROM au_underlyings WHERE eligible;
+DROP VIEW IF EXISTS weekly_members;
+CREATE VIEW weekly_members AS   -- qgmi's universe: weekly options, ADRs kept
+    SELECT capture_date, symbol AS ticker, code, weeklies_lists, occ_effective, adr
+      FROM us_symbols WHERE weekly_member;
 """
 
 
@@ -152,31 +179,85 @@ def parse_asx_master(text: str) -> tuple[str | None, list[dict]]:
     return bus, rows
 
 
+def parse_occ_weeklys(text: str) -> tuple[str | None, dict[str, str], dict[str, str]]:
+    """OCC's weekly options summary: (as_of ISO, {symbol: name}, {symbol:
+    effective date ISO}). Two lists side by side; the left one, for the
+    next weekly expiration, is the current one and the one used."""
+    m = re.search(r"as of (\d{2}/\d{2}/\d{4})", text)
+    as_of = datetime.strptime(m.group(1), "%m/%d/%Y").date().isoformat() if m else None
+    names, eff, started = {}, {}, False
+    for r in csv.reader(io.StringIO(text)):
+        if r and r[0].strip() == "SYMBOL":
+            started = True
+            continue
+        sym = r[0].strip().upper() if r else ""
+        if started and len(r) >= 3 and TICKER_RE.fullmatch(sym):
+            names[sym] = " ".join(r[1].split())
+            try:
+                eff[sym] = datetime.strptime(r[2].strip(), "%m/%d/%Y").date().isoformat()
+            except ValueError:
+                pass
+    return as_of, names, eff
+
+
+def parse_nyse_short_term(text: str) -> dict[str, str]:
+    """NYSE Arca / American short-term (weekly) options page: {symbol:
+    name}. Now JSON "cells" embedded in the page; 2019-2021 an HTML table."""
+    pairs = re.findall(r'"cells":\[\{"id":"[^"]*","text":"([^"]*)"\},'
+                       r'\{"id":"[^"]*","text":"([^"]*)"\}', text)
+    if not pairs:
+        from bs4 import BeautifulSoup
+        for tr in BeautifulSoup(text, "lxml").find_all("tr"):
+            r = [c.get_text(" ", strip=True) for c in tr.find_all("td")]
+            if len(r) >= 2:
+                pairs.append((r[0], r[1]))
+    out = {}
+    for sym, name in pairs:
+        sym = sym.strip().rstrip("*").strip()
+        if TICKER_RE.fullmatch(sym):
+            out[sym] = name.strip()
+    return out
+
+
 def norm(sym: str) -> str:
     """Class shares: OCC writes BRKB, Cboe BRK.B, EODHD BRK-B."""
     return sym.replace(".", "").replace("-", "").replace("/", "")
 
 
-def build_us_rows(occ: dict, cboe: dict, weeklys: set, eodhd: list[dict]) -> list[dict]:
+def build_us_rows(occ: dict, cboe: dict, weeklys, eodhd: list[dict],
+                  occ_effective: dict | None = None,
+                  weekly_names: dict | None = None) -> list[dict]:
+    """weeklys: {list: set of symbols} (cboe, occ, nyse_arca, nyse_american),
+    or one set (Cboe's only, as before 2026-11-30). weekly_names: {symbol:
+    name} from the weeklys lists, for the index-option test."""
+    if not isinstance(weeklys, dict):
+        weeklys = {"cboe": set(weeklys)}
+    occ_effective, weekly_names = occ_effective or {}, weekly_names or {}
     exact = {s["Code"]: s for s in eodhd}
     by_norm = {}
     for s in eodhd:
         by_norm.setdefault(norm(s["Code"]), s)
-    weekly_norm = {norm(w) for w in weeklys}
+    weekly_norm = {fam: {norm(w) for w in syms} for fam, syms in weeklys.items()}
     rows = []
     for sym in sorted(set(occ) | set(cboe)):
         s = exact.get(sym) or by_norm.get(norm(sym))
         names = " ".join(filter(None, [occ.get(sym), cboe.get(sym), s and s.get("Name")]))
         adr = bool(ADR_RE.search(names))
-        eligible = bool(sym in occ and s and s.get("Type") == "Common Stock"
-                        and s.get("Exchange") in US_EXCHANGES and not adr)
+        listed = bool(s and s.get("Type") == "Common Stock" and s.get("Exchange") in US_EXCHANGES)
+        eligible = bool(sym in occ and listed and not adr)
+        lists = [fam for fam in weekly_norm if norm(sym) in weekly_norm[fam]]
+        index = bool(INDEX_RE.search(weekly_names.get(sym) or ""))
         rows.append({
             "symbol": sym, "in_occ": int(sym in occ), "in_cboe": int(sym in cboe),
-            "has_weeklies": int(norm(sym) in weekly_norm),
+            "has_weeklies": int(bool(lists)),
             "occ_name": occ.get(sym), "cboe_name": cboe.get(sym),
             "code": s["Code"] if s else None, "eodhd_type": s and s.get("Type"),
             "eodhd_exchange": s and s.get("Exchange"), "eodhd_name": s and s.get("Name"),
-            "adr": int(adr), "eligible": int(eligible)})
+            "adr": int(adr), "eligible": int(eligible),
+            "weeklies_lists": ",".join(lists) or None,
+            "occ_effective": occ_effective.get(sym),
+            # qgmi's weekly-options universe: ADRs kept, index options out
+            "weekly_member": int(bool(lists) and sym in occ and listed and not index)})
     return rows
 
 
@@ -242,6 +323,11 @@ def main() -> int:
 
     db = sqlite3.connect(args.db_path)
     db.executescript(SCHEMA)
+    have = {r[1] for r in db.execute("PRAGMA table_info(us_symbols)")}
+    for col, typ in (("weeklies_lists", "TEXT"), ("occ_effective", "TEXT"),
+                     ("weekly_member", "INTEGER")):
+        if col not in have:   # rows before 2026-11-30 have NULL
+            db.execute(f"ALTER TABLE us_symbols ADD COLUMN {col} {typ}")
     got, failed = {}, []
     jobs = [(n, m, u, None, e) for n, (m, u, e, _) in SOURCES.items()]
     jobs += [(n, m, f"https://eodhd.com/api/exchange-symbol-list/{m}",
@@ -264,6 +350,11 @@ def main() -> int:
                 parsed = parse_cboe_dir(text)
             elif name == "cboe_weeklys":
                 parsed = parse_cboe_weeklys(text)
+            elif name == "occ_weeklys":
+                rec["as_of"], parsed, eff = parse_occ_weeklys(text)
+                got["occ_effective"] = eff
+            elif name in ("nyse_arca_weeklys", "nyse_american_weeklys"):
+                parsed = parse_nyse_short_term(body.decode("utf-8", errors="replace"))
             elif name == "asx_master":
                 rec["as_of"], parsed = parse_asx_master(text)
             else:
@@ -288,13 +379,20 @@ def main() -> int:
 
     # Each market is stored only if all of its sources arrived, so a day's
     # snapshot is never built from a partial set.
-    if {"occ", "cboe_dir", "cboe_weeklys", "eodhd_us"} <= got.keys():
-        rows = build_us_rows(got["occ"], got["cboe_dir"], got["cboe_weeklys"], got["eodhd_us"])
+    if {"occ", "cboe_dir", "eodhd_us", *WEEKLY_SOURCES} <= got.keys():
+        weeklys = {fam: set(got[src]) for src, fam in WEEKLY_SOURCES.items()}
+        names = {}
+        for src in ("nyse_american_weeklys", "nyse_arca_weeklys", "occ_weeklys"):
+            names.update(got[src])
+        rows = build_us_rows(got["occ"], got["cboe_dir"], weeklys, got["eodhd_us"],
+                             got.get("occ_effective"), names)
         store("us_symbols", rows, {"capture_date": cap})
         unmatched = [r["symbol"] for r in rows if r["in_occ"] and not r["code"]]
-        log.info("US: %d symbols, %d eligible, %d weeklies; %d OCC symbols not in EODHD's list",
+        log.info("US: %d symbols, %d eligible, %d weeklies; %d weekly members (ADRs kept); "
+                 "%d OCC symbols not in EODHD's list",
                  len(rows), sum(r["eligible"] for r in rows),
-                 sum(r["has_weeklies"] and r["eligible"] for r in rows), len(unmatched))
+                 sum(r["has_weeklies"] and r["eligible"] for r in rows),
+                 sum(r["weekly_member"] for r in rows), len(unmatched))
     if {"asx_master", "eodhd_au"} <= got.keys():
         rows = build_au_rows(got["asx_master"], got["eodhd_au"])
         bus = db.execute("SELECT as_of FROM captures WHERE capture_date=? AND source='asx_master'",

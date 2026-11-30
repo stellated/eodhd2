@@ -5,27 +5,33 @@ weekly options on each of the 70 rebalance dates (2019-01-02..2024-10-01),
 point-in-time, with bars and IG rows for the stocks qgmi's extract lacks.
 
 The daily capture (get_optionable.py) only starts 2026-11-26, so the
-history comes from Cboe's own weeklys lists as archived by the Wayback
-Machine (Ian, 2026-11-29: use the latest list available before each
-rebalance date, and report how old it is). Five archived URLs hold a full
-list:
-- cboe_page: the "available weeklys" page, 2018-2020, with its own
-  "As Of" date (used as the list date when present);
-- cboe_json: the JSON behind that page in 2021 (one capture);
-- cboe_csv: its CSV download, 2022-2024;
-- symdir_html / symdir_csv: Cboe's symbol directory of weeklys,
-  2021-2024.
+history comes from weekly-options lists archived by the Wayback Machine
+(Ian, 2026-11-29). Four families of list:
+- cboe: Cboe's "available weeklys" page (2018-2020, with its own "As Of"
+  date, used as the list date), its JSON (2021) and CSV (2022-2024), and
+  Cboe's symbol directory of weeklys (2021-2024);
+- occ: OCC's weekly options summary, every exchange, with each symbol's
+  effective date (2021-2024);
+- nyse_arca / nyse_american: NYSE's short-term options pages (2019-2024).
+The last three were added 2026-11-30 (qgmi's follow-up: Cboe's list misses
+weeklies listed only elsewhere); the daily capture takes all four.
 Captures after LAST_REBALANCE aren't fetched (qgmi's hold-out).
 
-The replica rule is get_optionable.py's US rule restricted to weeklys: a
-listed weeklys ticker that EODHD types as Common Stock, isn't an ADR by
-name (its name on any archived list, EODHD's, or OCC's current one, for
-the same issuer) and isn't an index option (INDEX_RE). Where EODHD's
-current symbol is another security (a reused symbol: FB is an ETF now),
-the list's own name decides. No exchange filter: EODHD's exchange is today's,
-and a stock since moved to OTC (SRNE) was listed then. EODHD's
-current and delisted symbol lists (2 calls) classify the tickers, so a
-stock delisted since is kept; the classification itself is today's.
+On each rebalance date (Ian, 2026-11-30):
+- a ticker is listed if it's on any family's list in force: that family's
+  newest list dated strictly before the date, counted while at most
+  MAX_LIST_AGE_DAYS old (the freshest always counts);
+- or, flagged `via_effective`, an OCC list captured after the date (still
+  before the hold-out) shows its weeklies effective since before it. This
+  stands in for the archive's gaps; live use has a fresh list every day.
+Members: EODHD types it Common Stock and it isn't an index option
+(INDEX_RE on any of its list names). ADRs are kept (qgmi: OT keeps them;
+`adr` marks them). Where EODHD's current symbol is another security (a
+reused symbol: FB), the list's own names decide. No exchange filter:
+EODHD's exchange is today's, and a stock since moved to OTC (SRNE) was
+listed then. EODHD's current and delisted symbol lists (2 calls) classify
+the tickers, so a stock delisted since is kept; the classification itself
+is today's.
 
 Steps, all into one local db (--db, e.g. ~/data/otreplica.db):
   lists   Wayback captures (raw bodies) and EODHD's symbol lists
@@ -65,7 +71,15 @@ from build_qgmi_extract import NOTIONAL_MIN, classify_bar, git_commit  # noqa: E
 from extract_source import add_origin_arg, source_info  # noqa: E402
 from get_ig_margins import OUTPUT_COLUMNS as IG_COLUMNS  # noqa: E402
 from get_ig_margins import create_resolved_view  # noqa: E402
-from get_optionable import ADR_RE, TICKER_RE, UA, norm  # noqa: E402
+from get_optionable import (  # noqa: E402
+    ADR_RE,
+    INDEX_RE,
+    TICKER_RE,
+    UA,
+    norm,
+    parse_nyse_short_term,
+    parse_occ_weeklys,
+)
 from get_universe_daily import _DDL_STATUS, LOOKBACK_DAYS, record  # noqa: E402
 
 from eodhd_io import Database, _fetch_daily_resolved, _redact_token, pandas2sqlite  # noqa: E402
@@ -82,14 +96,28 @@ SOURCES = {  # name: (archived URL, CDX from, kind)
     "cboe_csv": ("www.cboe.com/available_weeklys/get_csv_download/", "2020"),
     "symdir_html": ("www.cboe.com/us/options/symboldir/weeklys_options/", "2020"),
     "symdir_csv": ("www.cboe.com/us/options/symboldir/weeklys_options/?download=csv", "2020"),
+    # added 2026-11-30 (qgmi's follow-up): other exchanges' weeklies
+    "occ_csv": ("marketdata.theocc.com/weekly-options?action=download", "2018"),
+    "nyse_arca": ("www.nyse.com/products/options-nyse-arca-short-term", "2018"),
+    "nyse_american": ("www.nyse.com/products/options-nyse-american-short-term", "2018"),
 }
+# One list per family is in force on a date: the family's newest capture
+# dated before it, whichever of its URLs that came from.
+FAMILY = {"cboe_page": "cboe", "cboe_json": "cboe", "cboe_csv": "cboe", "symdir_html": "cboe",
+          "symdir_csv": "cboe", "occ_csv": "occ", "nyse_arca": "nyse_arca",
+          "nyse_american": "nyse_american"}
+FAMILY_ORDER = ["occ", "cboe", "nyse_arca", "nyse_american"]  # whose name is shown
+# A family's list counts only while at most this old (the freshest list in
+# force always counts): a stale list keeps stocks that have lost their
+# weeklies (Ian, 2026-11-30; NYSE Arca's 2022-07 list would still count in
+# 2024 otherwise).
+MAX_LIST_AGE_DAYS = 120
 EODHD_LIST = "https://eodhd.com/api/exchange-symbol-list/US"
-# Index options on the lists: the name ends in "Index" ("S&P 100 Index
-# (American style)", "CBOE Mini S&P Index Options"), or is just the ticker
-# (SPX). EODHD's delisted list has stray "Common Stock" rows under SPX and
+# Index options (INDEX_RE, from get_optionable.py): the name ends in
+# "Index", or the ticker reads as one on another list (SPX is just "SPX" on
+# one). EODHD's delisted list has stray "Common Stock" rows under SPX and
 # RUT, so the type alone doesn't exclude them. ETFs named "... Index Fund"
 # don't match and are excluded by type anyway.
-INDEX_RE = re.compile(r"\bindex\b(\s*\([\w -]*\)|\s+options)?\s*$", re.I)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wb_captures (
@@ -98,6 +126,9 @@ CREATE TABLE IF NOT EXISTS wb_captures (
     PRIMARY KEY (source, ts));
 CREATE TABLE IF NOT EXISTS wb_rows (
     source TEXT NOT NULL, ts TEXT NOT NULL, ticker TEXT NOT NULL, name TEXT,
+    PRIMARY KEY (source, ts, ticker));
+CREATE TABLE IF NOT EXISTS wb_effective (
+    source TEXT NOT NULL, ts TEXT NOT NULL, ticker TEXT NOT NULL, effective TEXT,
     PRIMARY KEY (source, ts, ticker));
 CREATE TABLE IF NOT EXISTS eodhd_lists (
     listing TEXT PRIMARY KEY CHECK (listing IN ('current', 'delisted')),
@@ -157,6 +188,10 @@ def parse_capture(source: str, body: bytes) -> tuple[str | None, dict[str, str]]
         for r in list(csv.reader(io.StringIO(text)))[1:]:
             if len(r) >= 2 and (t := _ticker(r[1])):
                 out[t] = r[0].strip()
+    elif source == "occ_csv":
+        as_of, out = parse_occ_weeklys(text)[:2]
+    elif source in ("nyse_arca", "nyse_american"):
+        out = parse_nyse_short_term(text)
     else:
         raise ValueError(source)
     return as_of, out
@@ -170,14 +205,17 @@ def list_date(ts: str, as_of: str | None) -> str:
 
 
 def choose_lists(lists: list[tuple[str, str, str]], rebalances: list[str]) -> dict:
-    """{rebalance: (list_date, source, ts)}: the newest list dated strictly
-    before each rebalance date. lists = [(list_date, source, ts)]."""
+    """{rebalance: {family: (list_date, source, ts)}}: each family's newest
+    list dated strictly before each rebalance date. lists = [(list_date,
+    source, ts)]."""
     lists = sorted(lists)
     out = {}
     for reb in rebalances:
-        before = [x for x in lists if x[0] < reb]
-        if before:
-            out[reb] = before[-1]
+        chosen = {}
+        for x in lists:
+            if x[0] < reb:
+                chosen[FAMILY[x[1]]] = x
+        out[reb] = chosen
     return out
 
 
@@ -228,8 +266,8 @@ def classify(ticker: str, list_name: str | None, current: dict, delisted: dict,
         for n in [eodhd_name, occ_name, *other_names])
     index = index or bool(list_name and INDEX_RE.search(list_name))
     code = f"{s['Code']}.US" if s else f"{ticker.replace('.', '-').replace('/', '-')}.US"
-    member = bool(s and eodhd_type in ("Common Stock", "Common Stock (list)")
-                  and not adr and not index)
+    # ADRs are members (qgmi, 2026-11-30: OT keeps them); `adr` says which
+    member = bool(s and eodhd_type in ("Common Stock", "Common Stock (list)") and not index)
     return {"code": code, "eodhd_listing": listing, "eodhd_type": eodhd_type,
             "reused_symbol": reused, "adr": int(adr), "index_option": int(index),
             "member": int(member)}
@@ -280,6 +318,10 @@ def step_lists(db: sqlite3.Connection) -> None:
                         len(rows), as_of, err))
             db.executemany("INSERT INTO wb_rows VALUES (?, ?, ?, ?)",
                            ((source, ts, t, n) for t, n in rows.items()))
+            if source == "occ_csv":
+                eff = parse_occ_weeklys(body.decode("utf-8", errors="replace"))[2]
+                db.executemany("INSERT INTO wb_effective VALUES (?, ?, ?, ?)",
+                               ((source, ts, t, e) for t, e in eff.items()))
             db.commit()
             log.info("  %s %s: %d tickers%s", source, ts, len(rows), f" ({err})" if err else "")
             time.sleep(2)
@@ -300,11 +342,41 @@ def rebalance_dates(qgmi: sqlite3.Connection) -> list[str]:
     return [d for (d,) in qgmi.execute("SELECT DISTINCT date FROM qgmi_picks ORDER BY 1")]
 
 
-def replica_rows(db: sqlite3.Connection, rebalances: list[str], occ_names: dict) -> list[dict]:
-    """One row per (rebalance, listed ticker) from the list in force."""
+def cap_age(chosen: dict, reb: str, max_age: int = MAX_LIST_AGE_DAYS) -> dict:
+    """The families' lists in force that count: those at most max_age days
+    old, or the freshest one if none is."""
+    ages = {f: (date.fromisoformat(reb) - date.fromisoformat(v[0])).days
+            for f, v in chosen.items()}
+    keep = {f: v for f, v in chosen.items() if ages[f] <= max_age}
+    if not keep and chosen:
+        f = min(ages, key=ages.get)
+        keep = {f: chosen[f]}
+    return keep
+
+
+def lists_in_force(db: sqlite3.Connection, rebalances: list[str]) -> dict:
     lists = [(list_date(ts, as_of), src, ts) for src, ts, as_of in db.execute(
         "SELECT source, ts, as_of FROM wb_captures WHERE error IS NULL")]
-    chosen = choose_lists(lists, rebalances)
+    return {reb: cap_age(fams, reb) for reb, fams in choose_lists(lists, rebalances).items()}
+
+
+def effective_before(effective: list[tuple[str, str, str]], reb: str) -> dict:
+    """{ticker: (effective, capture_ts)}: tickers an OCC list captured after
+    `reb` shows with weekly options effective (continuously) since before
+    it. effective = [(ticker, effective date, capture ts)], captures all
+    before the hold-out. The earliest such capture is kept."""
+    out: dict[str, tuple[str, str]] = {}
+    for t, e, ts in sorted(effective, key=lambda x: x[2]):
+        cap = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}"
+        if e and e < reb < cap and t not in out:
+            out[t] = (e, ts)
+    return out
+
+
+def replica_rows(db: sqlite3.Connection, rebalances: list[str], occ_names: dict) -> list[dict]:
+    """One row per (rebalance, ticker on any list in force): the union of
+    each family's list in force."""
+    chosen = lists_in_force(db, rebalances)
     current, delisted = ({}, {})
     for listing, body in db.execute("SELECT listing, body FROM eodhd_lists"):
         idx = symbol_index(json.loads(body))
@@ -317,16 +389,49 @@ def replica_rows(db: sqlite3.Connection, rebalances: list[str], occ_names: dict)
     for t, n in db.execute("SELECT DISTINCT ticker, name FROM wb_rows"):
         if n:
             all_names.setdefault(norm(t), set()).add(n)
+    effective = db.execute("SELECT e.ticker, e.effective, e.ts FROM wb_effective e JOIN "
+                           "wb_captures c USING (source, ts) WHERE c.error IS NULL").fetchall()
+    occ_name = dict(db.execute("SELECT ticker, name FROM wb_rows WHERE source = 'occ_csv'"))
     out = []
     for reb in rebalances:
-        if reb not in chosen:
-            continue
-        ld, src, ts = chosen[reb]
-        age = (date.fromisoformat(reb) - date.fromisoformat(ld)).days
-        for t, name in db.execute("SELECT ticker, name FROM wb_rows WHERE source = ? AND ts = ?",
-                                  (src, ts)):
-            out.append({"date": reb, "ticker": t, "list_name": name, "list_source": src,
-                        "list_capture": ts, "list_date": ld, "list_age_days": age,
+        on: dict[str, dict] = {}   # ticker -> {family: (list_date, name)}
+        eff = {}
+        for fam in FAMILY_ORDER:
+            if fam not in chosen[reb]:
+                continue
+            ld, src, ts = chosen[reb][fam]
+            for t, name in db.execute("SELECT ticker, name FROM wb_rows WHERE source = ? "
+                                      "AND ts = ?", (src, ts)):
+                on.setdefault(t, {})[fam] = (ld, name, ts)
+            if fam == "occ":
+                eff = dict(db.execute("SELECT ticker, effective FROM wb_effective "
+                                      "WHERE source = ? AND ts = ?", (src, ts)).fetchall())
+        for t, fams in on.items():
+            first = next(f for f in FAMILY_ORDER if f in fams)
+            name = fams[first][1]
+            newest = max(v[0] for v in fams.values())
+            out.append({"date": reb, "ticker": t, "list_name": name,
+                        "lists": ",".join(f for f in FAMILY_ORDER if f in fams),
+                        "list_captures": ",".join(f"{f}:{fams[f][2]}" for f in FAMILY_ORDER
+                                                  if f in fams),
+                        "list_date": newest,
+                        "list_age_days": (date.fromisoformat(reb)
+                                          - date.fromisoformat(newest)).days,
+                        "occ_effective": eff.get(t), "via_effective": 0,
+                        **classify(t, name, current, delisted, sorted(all_names.get(norm(t), ())),
+                                   any(INDEX_RE.search(n) for n in all_names.get(norm(t), ())),
+                                   occ_names.get(norm(t)))})
+        # Stocks on no list that counts, but which a later OCC list (before
+        # the hold-out) shows with weeklies since before the date (Ian,
+        # 2026-11-30): they stand in for the archive's gaps. Flagged.
+        for t, (e, ts) in effective_before(effective, reb).items():
+            if t in on:
+                continue
+            name = occ_name.get(t)
+            out.append({"date": reb, "ticker": t, "list_name": name, "lists": "occ_effective",
+                        "list_captures": f"occ:{ts}", "list_date": e,
+                        "list_age_days": (date.fromisoformat(reb) - date.fromisoformat(e)).days,
+                        "occ_effective": e, "via_effective": 1,
                         **classify(t, name, current, delisted, sorted(all_names.get(norm(t), ())),
                                    any(INDEX_RE.search(n) for n in all_names.get(norm(t), ())),
                                    occ_names.get(norm(t)))})
@@ -437,24 +542,37 @@ def step_build(args) -> None:
     rows = replica_rows(src, rebs, occ_names_now(args.optionable_db))
     out.execute("CREATE TABLE ot_replica (date TEXT NOT NULL, ticker TEXT NOT NULL, "
                 "code TEXT NOT NULL, has_weeklies INTEGER NOT NULL, member INTEGER NOT NULL, "
-                "list_source TEXT NOT NULL, list_capture TEXT NOT NULL, "
+                "lists TEXT NOT NULL, list_captures TEXT NOT NULL, "
                 "list_date TEXT NOT NULL, list_age_days INTEGER NOT NULL, list_name TEXT, "
-                "eodhd_listing TEXT, eodhd_type TEXT, reused_symbol INTEGER, adr INTEGER, "
-                "index_option INTEGER, "
+                "occ_effective TEXT, via_effective INTEGER NOT NULL, "
+                "eodhd_listing TEXT, eodhd_type TEXT, "
+                "reused_symbol INTEGER, adr INTEGER, index_option INTEGER, "
                 "PRIMARY KEY (date, ticker))")
     out.executemany("INSERT INTO ot_replica VALUES (:date, :ticker, :code, 1, :member, "
-                    ":list_source, :list_capture, :list_date, :list_age_days, :list_name, "
-                    ":eodhd_listing, :eodhd_type, :reused_symbol, :adr, :index_option)", rows)
+                    ":lists, :list_captures, :list_date, :list_age_days, :list_name, "
+                    ":occ_effective, :via_effective, :eodhd_listing, :eodhd_type, "
+                    ":reused_symbol, :adr, "
+                    ":index_option)", rows)
     dup = out.execute("SELECT date, code, COUNT(*) FROM ot_replica WHERE member = 1 "
                       "GROUP BY date, code HAVING COUNT(*) > 1").fetchall()
     if dup:
         raise SystemExit(f"a code twice on one date: {dup[:5]}")
 
     # the lists used, one row each
+    # the lists in force on each date (one per family), and each list used
+    out.execute("CREATE TABLE lists_in_force (date TEXT NOT NULL, family TEXT NOT NULL, "
+                "list_source TEXT NOT NULL, list_capture TEXT NOT NULL, list_date TEXT NOT NULL, "
+                "age_days INTEGER NOT NULL, PRIMARY KEY (date, family))")
+    used = set()
+    for reb, fams in lists_in_force(src, rebs).items():
+        for fam, (ld, s_, ts) in fams.items():
+            used.add((s_, ts))
+            out.execute("INSERT INTO lists_in_force VALUES (?, ?, ?, ?, ?, ?)",
+                        (reb, fam, s_, ts, ld,
+                         (date.fromisoformat(reb) - date.fromisoformat(ld)).days))
     out.execute("CREATE TABLE replica_lists (list_source TEXT, list_capture TEXT, "
                 "url TEXT, list_date TEXT, as_of TEXT, n_tickers INTEGER, "
                 "PRIMARY KEY (list_source, list_capture))")
-    used = {(r["list_source"], r["list_capture"]) for r in rows}
     for s, ts in sorted(used):
         url, as_of, n = src.execute("SELECT url, as_of, n_rows FROM wb_captures "
                                     "WHERE source = ? AND ts = ?", (s, ts)).fetchone()
@@ -527,7 +645,8 @@ def step_build(args) -> None:
         rep = set(members.get(d, []))
         ot50 = {c for c in ot if notional_ok(c, d)}
         rep50 = {c for c in rep if notional_ok(c, d)}
-        age = out.execute("SELECT MAX(list_age_days) FROM ot_replica WHERE date = ?",
+        # the freshest list in force that day, of any family
+        age = out.execute("SELECT MIN(age_days) FROM lists_in_force WHERE date = ?",
                           (d,)).fetchone()[0]
 
         def jac(a, b):
@@ -550,7 +669,8 @@ def step_build(args) -> None:
     late_list = out.execute("SELECT MAX(list_date) FROM ot_replica").fetchone()[0]
     if late_list >= LAST_REBALANCE.isoformat():
         problems.append(f"a list dated {late_list}")
-    if out.execute("SELECT COUNT(*) FROM ot_replica WHERE list_date >= date").fetchone()[0]:
+    if out.execute("SELECT COUNT(*) FROM lists_in_force WHERE list_date >= date"
+                   ).fetchone()[0]:
         problems.append("a list not strictly before its rebalance")
     uncovered = []
     for d, codes in members.items():
@@ -571,8 +691,11 @@ def step_build(args) -> None:
         "rebalances": f"{rebs[0]}..{rebs[-1]} ({len(rebs)})",
         "bars_through": through,
         "notional_min": str(NOTIONAL_MIN),
-        "rule": "on Cboe's weeklys list in force (newest archived list dated before the "
-                "rebalance), EODHD type Common Stock, not an ADR by name",
+        "rule": "on any weeklys list in force (Cboe, OCC, NYSE Arca, NYSE American: each "
+                "family's newest archived list dated before the rebalance, counted while at "
+                f"most {MAX_LIST_AGE_DAYS} days old, the freshest always), or with weeklies "
+                "since before the rebalance by a later OCC list's effective date "
+                "(via_effective = 1); EODHD type Common Stock, not an index option; ADRs kept",
     }
     out.executemany("INSERT INTO extract_info VALUES (?, ?)", info.items())
     out.commit()

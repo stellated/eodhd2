@@ -72,3 +72,22 @@ def test_au_underlyings():
     assert out[("ABCN", "OS")]["eligible"] == 0     # its stock already counts
     assert out[("EFG", "LE")]["eligible"] == 0      # LEPOs only
     assert out[("ETF", "OS")]["eligible"] == 0      # not common stock
+
+
+def test_us_weeklies_from_any_list_and_weekly_member():
+    occ = parse_occ(OCC + "MT    \tMT    \tFoo Steel NY Registry         \t\n"
+                    "SPX   \tSPX   \tS&P 500 Index                 \t\n")
+    eodhd = EODHD_US + [
+        {"Code": "MT", "Name": "Foo Steel", "Exchange": "NYSE", "Type": "Common Stock"},
+        {"Code": "SPX", "Name": "Stray", "Exchange": "NYSE", "Type": "Common Stock"}]
+    weeklys = {"cboe": {"ACME"}, "occ": {"MT", "SPX"}, "nyse_arca": {"BRK.B"},
+               "nyse_american": set()}
+    rows = {r["symbol"]: r for r in build_us_rows(
+        occ, parse_cboe_dir(CBOE), weeklys, eodhd, {"MT": "2016-06-23"},
+        {"SPX": "S&P 500 Index", "MT": "FOO STEEL"})}
+    assert rows["BRKB"]["has_weeklies"] == 1 and rows["BRKB"]["weeklies_lists"] == "nyse_arca"
+    mt = rows["MT"]
+    assert (mt["has_weeklies"], mt["adr"], mt["eligible"], mt["weekly_member"]) == (1, 1, 0, 1)
+    assert mt["occ_effective"] == "2016-06-23"
+    assert rows["SPX"]["weekly_member"] == 0       # index option
+    assert rows["ETFX"]["weekly_member"] == 0      # no weeklies, and an ETF
