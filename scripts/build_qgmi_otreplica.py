@@ -472,7 +472,7 @@ def step_bars(db_path: Path, qgmi_path: Path, sda_path: Path,
             if r["member"] and r["code"] not in have and r["code"] not in first:
                 first[r["code"]] = (r["ticker"], r["date"])
         todo = [(c, t, d) for c, (t, d) in sorted(first.items()) if not db.conn.execute(
-            "SELECT 1 FROM fetch_status WHERE code = ? AND status = 'ok'", (c,)).fetchone()]
+            "SELECT 1 FROM fetch_status WHERE code = ?", (c,)).fetchone()]  # errors aren't retried
         log.info("%d new codes, %d to fetch", len(first), len(todo))
         for code, ticker, d in todo:
             start = date.fromisoformat(d) - timedelta(days=LOOKBACK_DAYS)
