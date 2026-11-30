@@ -721,6 +721,22 @@ code, has_weeklies, avg_days_between`). The eligibility rules and their
 match to Alphanume are in `doc/DESIGN_DECISIONS.md`, "Optionable stocks,
 captured daily".
 
+## scripts/build_qgmi_otreplica.py — weeklys replica for qgmi's in-sample months (added 2026-11-29)
+
+Point-in-time weekly-options universe for qgmi's 70 rebalance dates, from
+Wayback captures of Cboe's weeklys lists. Steps:
+- `lists`: captures (raw bodies in `wb_captures`, parsed rows in
+  `wb_rows`) and EODHD's current and delisted US symbol lists
+  (`eodhd_lists`), into `~/data/otreplica.db`.
+- `bars`: daily bars for member codes missing from qgmi's in-sample
+  extract, to 2024-11-04.
+- `build`: the extract: `ot_replica`, `replica_lists`, `daily`,
+  `fetch_status`, `bar_gaps`, `ig_margins` and `overlap` (the request's
+  acceptance check against OT).
+
+Rule and caveats are in `doc/QGMI_OTREPLICA.md` and
+`doc/DESIGN_DECISIONS.md`, "Optionable history from archived Cboe lists".
+
 ## Dependencies
 
 ```

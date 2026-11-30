@@ -2529,6 +2529,46 @@ business day (generated 14:55 AEST); that date is `captures.as_of`.
   (survivorship).
 - Only about 120 AU names: the top 100 or so and a few liquid mid-caps.
 
+### Optionable history from archived Cboe lists, for qgmi (2026-11-29)
+**Request (qgmi, `proposals/eodhd2-ot-replica.md`):** test whether the
+optionable replica can stand in for Alphanume's Optionable Tickers in
+live use, by running it over the 70 in-sample months (2019-01 to
+2024-10). Its universe is the weekly-options stocks only.
+
+**Problem:** the daily capture starts 2026-11-26, and OCC, Cboe and ASX
+serve no history. Today's list applied to past dates would miss stocks
+that lost their weeklies or delisted, which flatters the test.
+
+**Found:** the Wayback Machine holds 68 full copies of Cboe's own weeklys
+list, 2018-06 to 2024-09:
+- the "available weeklys" page (2018-2020, with its own "As Of" date);
+- its JSON (2021) and CSV download (2022-2024);
+- Cboe's symbol directory of weeklys (2021-2024, HTML and CSV).
+
+OCC's list isn't archived before 2024-11, but every weekly-options stock
+is optionable, so the weeklys lists are enough for this universe.
+
+**Decision (Ian):** per rebalance date, use the newest list dated before
+it, and report its age (`scripts/build_qgmi_otreplica.py`; median 31
+days, worst 190).
+- **Membership:** the daily capture's US rule. Common stock by EODHD's
+  current and delisted lists, so stocks delisted since are kept; not an
+  ADR by name; not an index option.
+- **No exchange filter:** EODHD's exchange is today's.
+- **Reused symbols** (EODHD's FB is another security now): the list's
+  own name decides.
+- **Names across lists:** ADR and index names count across lists only
+  for the same issuer (first word of the name).
+
+**Result:** Jaccard with OT's weeklies is 0.91 median, 0.97 after the
+$50m filter (0.935 and 0.984 on lists 31 days old or less).
+- **Cboe's list misses some weeklies** listed only on other exchanges
+  (ORCL, SO, DELL in 2018-12), which accounts for most of OT's extras.
+- **Some ADRs get in:** those whose names never said ADR, on the
+  2018-2020 page.
+
+Delivered as `qgmi_otreplica_2026-11-29.db` with `doc/QGMI_OTREPLICA.md`.
+
 ---
 
 ## v2.0 deferred features
