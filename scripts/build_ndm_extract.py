@@ -34,6 +34,7 @@ import json
 import logging
 import math
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -372,6 +373,14 @@ def step_earnings(args) -> None:
 
 
 # ---------------------------------------------------------------- build
+def name_at_cutoff(current: str, former: str | None) -> str:
+    """The company's EDGAR name on CUTOFF: the former name whose end date is
+    the first after CUTOFF, else the current name (nothing later leaks)."""
+    names = re.findall(r"(.+?) \(to (\d{4}-\d{2}-\d{2})\)(?:; |$)", former or "")
+    later = sorted((to, n) for n, to in names if to > CUTOFF)
+    return later[0][1] if later else current
+
+
 _OUT_DDL = """
 CREATE TABLE picks (pick_date TEXT, ticker TEXT, code TEXT, trade_date TEXT, ret REAL,
     absolute_move REAL, pick_available_at TEXT, result_available_at TEXT,
@@ -388,6 +397,8 @@ CREATE TABLE return_check (pick_date TEXT, ticker TEXT, ndm_return REAL,
     eodhd_return REAL, diff REAL, PRIMARY KEY (pick_date, ticker));
 CREATE TABLE coverage_gaps (pick_date TEXT, ticker TEXT, trade_date TEXT, reason TEXT);
 CREATE TABLE symbol_override (ticker TEXT PRIMARY KEY, eodhd_symbol TEXT, reason TEXT);
+CREATE TABLE edgar_company (ticker TEXT PRIMARY KEY, cik INTEGER, entity_at_cutoff TEXT,
+    earnings_8k INTEGER, periodic_reports INTEGER);
 CREATE TABLE extract_info (key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -402,7 +413,7 @@ def step_build(args) -> None:
     out = sqlite3.connect(args.out)
     ig_cols = [c for c in IG_COLUMNS if c != "code"]
     out.executescript(_OUT_DDL.replace("{ig_cols}", ", ".join(ig_cols)))
-    for t in ("intraday_5m", "daily", "fetch_status", "risk_regime", "edgar_company",
+    for t in ("intraday_5m", "daily", "fetch_status", "risk_regime",
               "earnings_8k", "periodic_reports"):
         out.execute(src.execute("SELECT sql FROM sqlite_master WHERE name = ?", (t,)
                                 ).fetchone()[0].replace("IF NOT EXISTS ", ""))
@@ -424,11 +435,20 @@ def step_build(args) -> None:
     out.execute("INSERT INTO intraday_5m SELECT i.* FROM src.intraday_5m i JOIN want w "
                 "ON i.code = w.code AND i.local_date = w.d")
     out.execute("INSERT INTO daily SELECT * FROM src.daily WHERE date <= ?", (CUTOFF,))
-    for t in ("fetch_status", "edgar_company", "earnings_8k", "periodic_reports"):
+    for t, cik, entity, former in src.execute(
+            "SELECT ticker, cik, entity, former_names FROM edgar_company"):
+        out.execute("INSERT INTO edgar_company VALUES (?,?,?,?,?)", (
+            t, cik, name_at_cutoff(entity, former),
+            src.execute("SELECT COUNT(*) FROM earnings_8k WHERE ticker = ?", (t,)).fetchone()[0],
+            src.execute("SELECT COUNT(*) FROM periodic_reports WHERE ticker = ?", (t,)
+                        ).fetchone()[0]))
+    for t in ("fetch_status", "earnings_8k", "periodic_reports"):
         out.execute(f"INSERT INTO {t} SELECT * FROM src.{t}")
     out.execute("INSERT INTO risk_regime SELECT * FROM src.risk_regime WHERE date <= ?", (CUTOFF,))
     out.executemany("INSERT INTO symbol_override VALUES (?,?,?)",
-                    [(t, s + ".US", why) for t, (s, why) in SYMBOL_OVERRIDE.items()])
+                    [(t, s + ".US", "EODHD keeps this company's series for the period under "
+                      "this symbol; the plain symbol is another security there now")
+                     for t, (s, _) in SYMBOL_OVERRIDE.items()])
 
     lo = min(min(v) for v in need.values())
     out.executemany("INSERT INTO sessions VALUES (?,?,?,?)", [
