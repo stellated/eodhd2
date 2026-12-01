@@ -536,7 +536,9 @@ def step_build(args) -> None:
             if any(k in col for k in ("date", "_at", "_utc", "_ny", "renamed_on",
                                       "session", "source_modified")):
                 mx = out.execute(f"SELECT MAX(substr({col}, 1, 10)) FROM {t} "
-                                 f"WHERE typeof({col}) = 'text'").fetchone()[0]
+                                 f"WHERE typeof({col}) = 'text' "
+                                 f"AND {col} GLOB '[12][0-9][0-9][0-9]-*'"
+                                 ).fetchone()[0]
                 # a UTC time on the cut-off's evening in New York is the next UTC date
                 limit = NEXT_UTC_DATE if col.endswith(("_utc", "_at")) else CUTOFF
                 if mx and mx > limit:
