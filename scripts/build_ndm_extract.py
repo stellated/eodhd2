@@ -122,7 +122,13 @@ CREATE TABLE IF NOT EXISTS earnings_8k (
     form TEXT NOT NULL, items TEXT, filing_date TEXT, report_date TEXT,
     accepted_utc TEXT NOT NULL, accepted_ny TEXT NOT NULL, first_session_after TEXT,
     PRIMARY KEY (ticker, accession));
+CREATE TABLE IF NOT EXISTS periodic_reports (
+    ticker TEXT NOT NULL, cik INTEGER NOT NULL, accession TEXT NOT NULL,
+    form TEXT NOT NULL, items TEXT, filing_date TEXT, report_date TEXT,
+    accepted_utc TEXT NOT NULL, accepted_ny TEXT NOT NULL, first_session_after TEXT,
+    PRIMARY KEY (ticker, accession));
 """
+PERIODIC_FORMS = ("10-Q", "10-K", "20-F", "40-F")
 
 
 def ny_utc(d: str, hm: tuple[int, int]) -> str:
@@ -344,18 +350,22 @@ def step_earnings(args) -> None:
                     eodhd_name, status, CIK_OVERRIDE.get(t, (None, None))[1]))
         n = 0
         for f in rows:
-            if f["form"] not in ("8-K", "8-K/A") or "2.02" not in (f["items"] or ""):
+            if f["form"] in ("8-K", "8-K/A") and "2.02" in (f["items"] or ""):
+                table = "earnings_8k"
+            elif f["form"] in PERIODIC_FORMS:
+                table = "periodic_reports"
+            else:
                 continue
             acc = datetime.fromisoformat(f["acceptanceDateTime"].replace("Z", "+00:00"))
             acc_ny = acc.astimezone(NY)
             if not (EARNINGS_FROM <= acc_ny.date().isoformat() <= CUTOFF):
                 continue
             fs = first_session_after(acc)
-            db.execute("INSERT OR REPLACE INTO earnings_8k VALUES (?,?,?,?,?,?,?,?,?,?)",
+            db.execute(f"INSERT OR REPLACE INTO {table} VALUES (?,?,?,?,?,?,?,?,?,?)",
                        (t, cik, f["accessionNumber"], f["form"], f["items"], f["filingDate"],
                         f["reportDate"], acc.isoformat(timespec="seconds"),
                         acc_ny.isoformat(timespec="seconds"), fs if fs <= CUTOFF else None))
-            n += 1
+            n += table == "earnings_8k"
         db.commit()
         log.info("%s: CIK %d %s (%s), %d 8-K 2.02 filings", t, cik, sub["name"], status, n)
     db.close()
@@ -393,7 +403,7 @@ def step_build(args) -> None:
     ig_cols = [c for c in IG_COLUMNS if c != "code"]
     out.executescript(_OUT_DDL.replace("{ig_cols}", ", ".join(ig_cols)))
     for t in ("intraday_5m", "daily", "fetch_status", "risk_regime", "edgar_company",
-              "earnings_8k"):
+              "earnings_8k", "periodic_reports"):
         out.execute(src.execute("SELECT sql FROM sqlite_master WHERE name = ?", (t,)
                                 ).fetchone()[0].replace("IF NOT EXISTS ", ""))
     out.execute("ATTACH DATABASE ? AS src", (f"file:{args.db}?mode=ro",))
@@ -412,7 +422,7 @@ def step_build(args) -> None:
     out.execute("INSERT INTO intraday_5m SELECT i.* FROM src.intraday_5m i JOIN want w "
                 "ON i.code = w.code AND i.local_date = w.d")
     out.execute("INSERT INTO daily SELECT * FROM src.daily WHERE date <= ?", (CUTOFF,))
-    for t in ("fetch_status", "edgar_company", "earnings_8k"):
+    for t in ("fetch_status", "edgar_company", "earnings_8k", "periodic_reports"):
         out.execute(f"INSERT INTO {t} SELECT * FROM src.{t}")
     out.execute("INSERT INTO risk_regime SELECT * FROM src.risk_regime WHERE date <= ?", (CUTOFF,))
     out.executemany("INSERT INTO symbol_override VALUES (?,?,?)",
@@ -510,6 +520,9 @@ def step_build(args) -> None:
     if out.execute("SELECT MAX(substr(accepted_ny, 1, 10)) FROM earnings_8k").fetchone()[0] \
             > CUTOFF:
         bad.append(("earnings_8k", "accepted_ny", "after cut-off"))
+    if (out.execute("SELECT MAX(substr(accepted_ny, 1, 10)) FROM periodic_reports").fetchone()[0]
+            or "") > CUTOFF:
+        bad.append(("periodic_reports", "accepted_ny", "after cut-off"))
     for t, col, mx in bad:
         log.error("hold-out: %s.%s reaches %s", t, col, mx)
     out.execute("DETACH DATABASE src")
