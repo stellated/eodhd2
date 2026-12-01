@@ -78,6 +78,24 @@ BENCHMARK = "SPY"
 SYMBOL_OVERRIDE = {
     "WOLF": ("WOLF_old2", "EODHD's WOLF is the stock issued when Wolfspeed left Chapter 11 "
                           "(series from 2025-09-29); the 2024 series is WOLF_old2"),
+    "SPWR": ("SPWR_old", "EODHD's SPWR is SunPower Inc. (formerly Complete Solaria, which "
+                         "took the name); SunPower Corporation's series is SPWR_old"),
+    "PARA": ("PARA_old2", "EODHD's PARA is Parabolic Technologies; Paramount Global class B "
+                          "is PARA_old2"),
+}
+# EDGAR company for a ticker EDGAR's ticker index no longer lists, or lists for
+# another company; each checked against the company's own filing index
+# (name and former names, data.sec.gov/submissions) on 2026-12-01.
+CIK_OVERRIDE = {
+    "SPWR": (867773, "SunPower Corp; EDGAR's SPWR is now another company"),
+    "PARA": (813828, "Paramount Global (formerly ViacomCBS); EDGAR's PARA is another company"),
+    "FFIE": (1805521, "Faraday Future Intelligent Electric, now ticker FFAI"),
+    "NYCB": (910073, "New York Community Bancorp, now Flagstar (FLG)"),
+    "RDFN": (1382821, "Redfin Corp, delisted"),
+    "SAVA": (1069530, "Cassava Sciences, now Filana Therapeutics (FLNA)"),
+    "BITF": (1812477, "Bitfarms Ltd, now Keel Infrastructure; files 6-K/40-F as a foreign "
+                      "issuer in this period, so no 8-K earnings dates"),
+    "GE": (40545, "General Electric Co; EODHD's name is GE Aerospace, the same company"),
 }
 UA = "Mozilla/5.0 (X11; Linux x86_64) eodhd2-research"
 NY = ZoneInfo("America/New_York")
@@ -301,10 +319,13 @@ def step_earnings(args) -> None:
         if db.execute("SELECT 1 FROM edgar_company WHERE ticker = ?", (t,)).fetchone():
             continue
         eodhd_name = names.get(SYMBOL_OVERRIDE.get(t, (t,))[0])
-        hits = _sec("https://efts.sec.gov/LATEST/search-index",
-                    {"keysTyped": t}).json()["hits"]["hits"]
-        match = [h for h in hits if t in [x.strip() for x in
-                                          (h["_source"].get("tickers") or "").split(",")]]
+        if t in CIK_OVERRIDE:
+            match = [{"_id": CIK_OVERRIDE[t][0]}]
+        else:
+            hits = _sec("https://efts.sec.gov/LATEST/search-index",
+                        {"keysTyped": t}).json()["hits"]["hits"]
+            match = [h for h in hits if t in [x.strip() for x in
+                                              (h["_source"].get("tickers") or "").split(",")]]
         if not match:
             db.execute("INSERT INTO edgar_company (ticker, eodhd_name, status, note) "
                        "VALUES (?,?,?,?)", (t, eodhd_name, "unmapped",
@@ -317,10 +338,10 @@ def step_earnings(args) -> None:
         former = "; ".join(f"{f['name']} (to {f['to'][:10]})" for f in sub.get("formerNames", []))
         names_ok = same_issuer(sub["name"], eodhd_name) or any(
             same_issuer(f["name"], eodhd_name) for f in sub.get("formerNames", []))
-        status = "ok" if names_ok else "check_name"
+        status = "ok" if names_ok or t in CIK_OVERRIDE else "check_name"
         db.execute("INSERT INTO edgar_company VALUES (?,?,?,?,?,?,?,?)",
                    (t, cik, sub["name"], ",".join(sub.get("tickers", [])), former,
-                    eodhd_name, status, None))
+                    eodhd_name, status, CIK_OVERRIDE.get(t, (None, None))[1]))
         n = 0
         for f in rows:
             if f["form"] not in ("8-K", "8-K/A") or "2.02" not in (f["items"] or ""):
