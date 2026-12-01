@@ -411,7 +411,9 @@ def step_build(args) -> None:
     need = windows(src)
     picks = src.execute("SELECT * FROM picks ORDER BY pick_date, ticker").fetchall()
     earn = {(t, s) for t, s in src.execute("SELECT ticker, first_session_after FROM earnings_8k")}
-    mapped = {t for (t,) in src.execute("SELECT ticker FROM edgar_company WHERE status = 'ok'")}
+    # NULL, not 0, where the company files no Item 2.02 8-Ks at all (foreign issuers)
+    mapped = {t for (t,) in src.execute("SELECT DISTINCT e.ticker FROM edgar_company e JOIN "
+                                        "earnings_8k k USING (ticker) WHERE e.status = 'ok'")}
     out.executemany("INSERT INTO picks VALUES (?,?,?,?,?,?,?,?,?)",
                     [(*p, (1 if (p[1], p[3]) in earn else 0) if p[1] in mapped else None)
                      for p in picks])
