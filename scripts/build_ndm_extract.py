@@ -509,6 +509,8 @@ def step_build(args) -> None:
         if t == "extract_info":
             continue
         for col in [r[1] for r in out.execute(f"PRAGMA table_info({t})")]:
+            if col == "fetched_at":  # when eodhd2 fetched, not market data
+                continue
             if any(k in col for k in ("date", "_at", "_utc", "_ny", "renamed_on",
                                       "session", "source_modified")):
                 mx = out.execute(f"SELECT MAX(substr({col}, 1, 10)) FROM {t} "
