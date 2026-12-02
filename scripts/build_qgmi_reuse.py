@@ -315,8 +315,9 @@ def step_build(args) -> None:
         if not used:
             continue
         if overlap:
-            ambiguous.append((code, ", ".join(syms), ", ".join(series[s][0] or "" for s in syms),
-                              len(dates), len(weekly[base]), len(picks[base])))
+            # no names: EODHD's are the latest holder's, which can postdate the cut-off
+            ambiguous.append((code, ", ".join(syms), len(dates), len(weekly[base]),
+                              len(picks[base])))
             continue
         for s, (first, last, seg, closes) in used:
             name = series[s][0]
@@ -379,7 +380,7 @@ def step_build(args) -> None:
         eodhd_symbol TEXT NOT NULL, in_snapshot INTEGER, has_weeklies INTEGER, is_pick INTEGER,
         extract_cl REAL, corrected_cl REAL, status TEXT, implied_price REAL, implied_date TEXT,
         implied_check TEXT, PRIMARY KEY (code, date));
-    CREATE TABLE ambiguous (code TEXT PRIMARY KEY, eodhd_symbols TEXT, eodhd_names TEXT,
+    CREATE TABLE ambiguous (code TEXT PRIMARY KEY, eodhd_symbols TEXT,
         rebalances INTEGER, weekly_rebalances INTEGER, picks INTEGER);
     CREATE TABLE jumps (code TEXT NOT NULL, eodhd_symbol TEXT NOT NULL, prev_date TEXT,
         date TEXT NOT NULL, prev_cl REAL, cl REAL, ac_ratio REAL, PRIMARY KEY (code, date));
@@ -396,7 +397,7 @@ def step_build(args) -> None:
              "implied_check"]
     out.executemany(f"INSERT INTO reuse_rebalance VALUES ({','.join('?' * len(rcols))})",
                     [tuple(r[c] for c in rcols) for r in reb_rows])
-    out.executemany("INSERT INTO ambiguous VALUES (?,?,?,?,?,?)", ambiguous)
+    out.executemany("INSERT INTO ambiguous VALUES (?,?,?,?,?)", ambiguous)
     out.executemany("INSERT INTO jumps VALUES (?,?,?,?,?,?,?)", jumps)
     out.commit()
 
