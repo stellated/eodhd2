@@ -2602,6 +2602,45 @@ missing from the replica, never a ranking difference.
 
 Delivered as `qgmi_otreplica_2026-11-30.db`, replacing the 2026-11-29 one.
 
+### Reused symbols: EODHD's `_old` series (2026-12-01)
+**Problem:** EODHD gives a symbol to its current holder and moves an
+earlier holder's history to `<symbol>_old`, `_old1`, `_old2`... A fetch
+by plain symbol for a past date gets the current holder's bars, or none.
+The ndm build found it when NDM's returns didn't match (SPWR, PARA,
+WOLF). `universe.db` (qgmi's in-sample bars) was fetched that way.
+Ian: scan it and reply to qgmi.
+
+**Found:** 719 universe symbols have `_old` series. Where one trades on
+an in-sample date and the extract's bar is missing or another security,
+178 codes are affected, including FB (no bars 2019-01 to 2022-06), GOLD
+(another company's bars throughout), B, BBBY, AMTD, LB, PARA, SPWR, WOLF
+and, in the replica, AZN.
+
+**Decision:** an add-on (`scripts/build_qgmi_reuse.py`,
+`qgmi_reuse_2026-12-01.db`, `doc/QGMI_REUSE.md`) rather than rebuilding
+qgmi's delivered extracts, which qgmi keeps read-only with their
+checksums.
+- **Segments:** a segment of an `_old` series is used only if it is the
+  stock on an in-sample date where the extract is wrong.
+  - Segments break at more than 10 sessions without volume, and at a
+    shell-to-listing jump (more than 10x up from under $1).
+  - Without that, pre-listing shells (WISH, GB, LDI) would put junk into
+    the 12-month lookback, and old series with long gaps (CNR, OSG)
+    would overwrite right bars.
+- **Evidence:** Alphanume's implied price, on every fixed date with a
+  market cap at most 10 days old. The `_old` close fits on all 1,973 such
+  dates; the extract's alone on none. The build stops if that ever turns
+  round.
+- **Two `_old` series on the same days** (VIA, ATC and 3 more) are listed
+  as ambiguous, not guessed.
+- **One-day moves over 2x** inside the spans are listed, not changed.
+
+**Not covered:** reuse where the old holder was renamed (its history is
+under its new symbol, with no `_old` series), which needs alias research
+ticker by ticker. `get_universe_daily.py` itself isn't changed. Any
+future bulk fetch of historical tickers (qgmi's hold-out, small caps)
+should check `_old` series the same way.
+
 ---
 
 ## v2.0 deferred features

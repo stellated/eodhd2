@@ -739,6 +739,22 @@ Wayback captures of the weeklys lists of Cboe, OCC and NYSE Arca/American
 Rule and caveats are in `doc/QGMI_OTREPLICA.md` and
 `doc/DESIGN_DECISIONS.md`, "Optionable history from archived Cboe lists".
 
+## scripts/build_qgmi_reuse.py — reused-symbol fix for qgmi (added 2026-12-01)
+
+An add-on to qgmi's in-sample and replica extracts. EODHD keeps an
+earlier holder's history under `<symbol>_old*`, so `universe.db`'s bars
+for a since-reused symbol are another company's, or missing. Steps,
+into a local work db (`~/data/qgmi_reuse.db`):
+- `fetch`: the raw daily CSV of every `_old` variant of a universe or
+  replica symbol (EODHD's symbol lists, from `otreplica.db`), to
+  2024-11-04. One call each.
+- `build`: `daily` (the replacement bars, under the extract's code),
+  `reuse_span`, `reuse_rebalance` (with Alphanume implied-price checks),
+  `ambiguous`, `jumps`.
+
+Rule and use are in `doc/QGMI_REUSE.md` and `doc/DESIGN_DECISIONS.md`,
+"Reused symbols: EODHD's `_old` series".
+
 ## Dependencies
 
 ```
