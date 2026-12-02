@@ -10,8 +10,14 @@ every Alphanume ticker under its plain symbol, so where a symbol has been
 reused since, its bars for 2019-2024 are another company's, or missing
 (FB is a 2025 ETF at EODHD; Facebook is FB_old).
 
+The replica (qgmi_otreplica_2026-11-30.db, --replica-extract) is checked
+too: its member dates count as in-sample dates, and its extra codes' bars
+(otreplica.db) are compared like universe.db's. AZN is the case: the
+replica keeps ADRs, and AstraZeneca's ADR is AZN_old (EODHD's AZN is a
+barely traded listing now).
+
 Steps, into one local work db (--db):
-  fetch   for every universe.db ticker whose symbol has `_old` variants in
+  fetch   for every universe.db or otreplica.db ticker whose symbol has `_old` variants in
           EODHD's symbol lists (otreplica.db's copy, 2026-11-30), each
           variant's daily CSV from LOOKBACK_DAYS before the first
           rebalance to BARS_THROUGH, stored raw (one call each)
@@ -50,7 +56,8 @@ under its new symbol) isn't found by this scan.
       --alphanume-db ~/data/alphanume.db
   build_qgmi_reuse.py build --db ~/data/qgmi_reuse.db \\
       --universe-db ~/data/universe.db --otreplica-db ~/data/otreplica.db \\
-      --alphanume-db ~/data/alphanume.db --out qgmi_reuse_<date>.db
+      --alphanume-db ~/data/alphanume.db \\
+      --replica-extract qgmi_otreplica_2026-11-30.db --out qgmi_reuse_<date>.db
 """
 import argparse
 import bisect
@@ -130,7 +137,7 @@ def step_fetch(args) -> None:
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     token = os.environ["EODHD_API_TOKEN"]
     olds = old_variants(args.otreplica_db)
-    bases = universe_bases(args.universe_db)
+    bases = universe_bases(args.universe_db) | universe_bases(args.otreplica_db)
     db = sqlite3.connect(args.db)
     db.execute(_DDL)
     done = {s for (s,) in db.execute("SELECT symbol FROM old_csv")}
@@ -193,6 +200,19 @@ def membership(alphanume: Path) -> tuple[dict, dict, dict]:
                     weekly[t].add(d)
     conn.close()
     return snap, weekly, picks
+
+
+def replica_members(extract: Path) -> dict[str, set[str]]:
+    """ticker (EODHD form, no suffix) -> in-sample dates on which qgmi's
+    replica (ot_replica, member = 1) has it."""
+    out = defaultdict(set)
+    conn = sqlite3.connect(f"file:{extract}?mode=ro", uri=True)
+    for code, d in conn.execute("SELECT code, date FROM ot_replica WHERE member = 1 "
+                                "AND date BETWEEN ? AND ?",
+                                (FIRST_REBALANCE.isoformat(), LAST_REBALANCE.isoformat())):
+        out[code[:-3]].add(d)
+    conn.close()
+    return out
 
 
 def implied_prices(alphanume: Path, tickers: set[str]) -> dict[str, tuple[list, list]]:
@@ -264,11 +284,15 @@ def step_build(args) -> None:
             "implied_max_age_days": str(IMPLIED_MAX_AGE)}
     for key, path, origin in (("universe_db", args.universe_db, args.universe_db_origin),
                               ("alphanume_db", args.alphanume_db, args.alphanume_db_origin),
-                              ("otreplica_db", args.otreplica_db, args.otreplica_db_origin)):
+                              ("otreplica_db", args.otreplica_db, args.otreplica_db_origin),
+                              ("replica_extract", args.replica_extract,
+                               args.replica_extract_origin)):
         info.update(source_info(key, path, origin))
     work = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
     uni = sqlite3.connect(f"file:{args.universe_db}?mode=ro", uri=True)
+    orp = sqlite3.connect(f"file:{args.otreplica_db}?mode=ro", uri=True)
     snap, weekly, picks = membership(args.alphanume_db)
+    replica = replica_members(args.replica_extract)
 
     by_base = defaultdict(list)
     fetched_at = {}
@@ -280,7 +304,7 @@ def step_build(args) -> None:
 
     spans, daily_rows, reb_rows, ambiguous, jumps = [], [], [], [], []
     for base in sorted(by_base):
-        dates = sorted(snap[base] | picks[base])
+        dates = sorted(snap[base] | picks[base] | replica[base])
         if not dates:
             continue
         lo = (date.fromisoformat(dates[0]) - timedelta(days=LOOKBACK_DAYS)).isoformat()
@@ -300,9 +324,13 @@ def step_build(args) -> None:
         extent = {s: (series[s][1][0][0], series[s][1][-1][1]) for s in syms}
         overlap = [(a, b) for i, a in enumerate(syms) for b in syms[i + 1:]
                    if extent[a][0] <= extent[b][1] and extent[b][0] <= extent[a][1]]
-        u = {d: cl for d, cl in uni.execute(
-            "SELECT date, cl FROM daily WHERE code = ? AND vo > 0 AND date BETWEEN ? AND ?",
-            (code, lo, hi))}
+        # the bars qgmi has for the code: its in-sample extract's (universe.db),
+        # or for the replica's extra codes the replica extract's (otreplica.db)
+        u = {}
+        for conn in (orp, uni):
+            u.update({d: cl for d, cl in conn.execute(
+                "SELECT date, cl FROM daily WHERE code = ? AND vo > 0 AND date BETWEEN ? AND ?",
+                (code, lo, hi))})
 
         def corrects(closes):
             """In-sample dates on which this segment is the stock and universe.db
@@ -329,7 +357,8 @@ def step_build(args) -> None:
                               days_with_volume=len(closes), days_missing=n_missing,
                               days_differ=n_differ,
                               rebalances=len(in_span),
-                              weekly_rebalances=sum(d in weekly[base] for d in in_span),
+                              weekly_rebalances=sum(d in weekly[base] or d in replica[base]
+                                                    for d in in_span),
                               picks=sum(d in picks[base] for d in in_span),
                               fetched_at=fetched_at[s]))
             out = seg.copy()
@@ -345,7 +374,8 @@ def step_build(args) -> None:
             for d in in_span:
                 reb_rows.append(dict(code=code, date=d, eodhd_symbol=f"{s}.US",
                                      in_snapshot=int(d in snap[base]),
-                                     has_weeklies=int(d in weekly[base]),
+                                     in_replica=int(d in replica[base]),
+                                     has_weeklies=int(d in weekly[base] or d in replica[base]),
                                      is_pick=int(d in picks[base]),
                                      extract_cl=u.get(d), corrected_cl=closes.get(d)))
 
@@ -377,7 +407,8 @@ def step_build(args) -> None:
         weekly_rebalances INTEGER, picks INTEGER, fetched_at TEXT,
         PRIMARY KEY (code, replace_from));
     CREATE TABLE reuse_rebalance (code TEXT NOT NULL, date TEXT NOT NULL,
-        eodhd_symbol TEXT NOT NULL, in_snapshot INTEGER, has_weeklies INTEGER, is_pick INTEGER,
+        eodhd_symbol TEXT NOT NULL, in_snapshot INTEGER, in_replica INTEGER,
+        has_weeklies INTEGER, is_pick INTEGER,
         extract_cl REAL, corrected_cl REAL, status TEXT, implied_price REAL, implied_date TEXT,
         implied_check TEXT, PRIMARY KEY (code, date));
     CREATE TABLE ambiguous (code TEXT PRIMARY KEY, eodhd_symbols TEXT,
@@ -392,7 +423,8 @@ def step_build(args) -> None:
             "weekly_rebalances", "picks", "fetched_at"]
     out.executemany(f"INSERT INTO reuse_span VALUES ({','.join('?' * len(cols))})",
                     [tuple(s[c] for c in cols) for s in spans])
-    rcols = ["code", "date", "eodhd_symbol", "in_snapshot", "has_weeklies", "is_pick",
+    rcols = ["code", "date", "eodhd_symbol", "in_snapshot", "in_replica", "has_weeklies",
+             "is_pick",
              "extract_cl", "corrected_cl", "status", "implied_price", "implied_date",
              "implied_check"]
     out.executemany(f"INSERT INTO reuse_rebalance VALUES ({','.join('?' * len(rcols))})",
@@ -425,15 +457,17 @@ def main() -> None:
     p.add_argument("--universe-db", required=True, type=Path)
     p.add_argument("--otreplica-db", required=True, type=Path)
     p.add_argument("--alphanume-db", required=True, type=Path)
+    p.add_argument("--replica-extract", type=Path,
+                   help="qgmi's delivered replica extract (build: its ot_replica members)")
     p.add_argument("--out", type=Path)
-    for n in ("universe-db", "otreplica-db", "alphanume-db"):
+    for n in ("universe-db", "otreplica-db", "alphanume-db", "replica-extract"):
         add_origin_arg(p, n)
     args = p.parse_args()
     if args.step == "fetch":
         step_fetch(args)
     else:
-        if not args.out:
-            sys.exit("build needs --out")
+        if not args.out or not args.replica_extract:
+            sys.exit("build needs --out and --replica-extract")
         step_build(args)
 
 
