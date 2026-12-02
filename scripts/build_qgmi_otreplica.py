@@ -176,7 +176,7 @@ def parse_capture(source: str, body: bytes) -> tuple[str | None, dict[str, str]]
                 if len(r) >= 2 and (t := _ticker(r[1])):
                     out[t] = r[0]
     elif source == "cboe_json":
-        for t, name in json.loads(text)["data"]:
+        for t, name, *_ in json.loads(text)["data"]:   # 2026: a third field, expiry days
             if (t := _ticker(t)):
                 out[t] = name
     elif source == "cboe_csv":   # ticker, name, ...; first rows are expiry calendars
