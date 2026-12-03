@@ -466,7 +466,7 @@ def step_build(args) -> None:
     out.execute("ALTER TABLE controls ADD COLUMN earnings_8k_session INTEGER")
     out.execute("""UPDATE controls SET earnings_8k_session = CASE
         WHEN ticker NOT IN (SELECT e.ticker FROM edgar_company e JOIN earnings_8k k
-                            USING (ticker) WHERE e.status = 'ok') THEN NULL
+                            USING (ticker) WHERE e.status IN ('ok', 'ok_by_name')) THEN NULL
         WHEN EXISTS (SELECT 1 FROM earnings_8k k WHERE k.ticker = controls.ticker
                      AND k.first_session_after = controls.trade_date) THEN 1 ELSE 0 END""")
 
