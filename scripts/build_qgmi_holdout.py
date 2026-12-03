@@ -398,6 +398,12 @@ def reuse_fix(work, alpha, dates_of: dict, snap_of, weekly_of, rep_of, picks_of)
             continue
         lo = fetch_start(dates[0]).isoformat()
         code = base + ".US"
+        # an alias in force from the window's start: the whole window was
+        # fetched under the successor symbol, which EODHD gives the company's
+        # full history, so an _old series can only be another holder
+        if work.execute("SELECT 1 FROM ticker_aliases WHERE old_code = ? AND new_code IS NOT "
+                        "NULL AND effective_date <= ?", (code, lo)).fetchone():
+            continue
         series = {}
         for sym, name, body in by_base[base]:
             pdf = R.csv2pandas_daily(f"{sym}.US", io.StringIO(body))
