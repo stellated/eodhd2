@@ -320,12 +320,20 @@ def filings(cik: int) -> tuple[dict, list[dict]]:
 def step_earnings(args) -> None:
     db = sqlite3.connect(args.db)
     db.executescript(_DDL)
-    names = eodhd_names()
     tickers = [t for (t,) in db.execute("SELECT DISTINCT ticker FROM picks ORDER BY ticker")]
+    earnings_for(db, tickers, {t: s for t, (s, _) in SYMBOL_OVERRIDE.items()})
+    db.close()
+
+
+def earnings_for(db: sqlite3.Connection, tickers: list[str], symbols: dict[str, str]) -> None:
+    """EDGAR company and Item 2.02 8-Ks for each ticker into db's edgar_company,
+    earnings_8k and periodic_reports. symbols: {ticker: EODHD symbol} where
+    EODHD keeps the period's company under another symbol (for its name)."""
+    names = eodhd_names()
     for t in tickers:
         if db.execute("SELECT 1 FROM edgar_company WHERE ticker = ?", (t,)).fetchone():
             continue
-        eodhd_name = names.get(SYMBOL_OVERRIDE.get(t, (t,))[0])
+        eodhd_name = names.get(symbols.get(t, t))
         if t in CIK_OVERRIDE:
             match = [{"_id": CIK_OVERRIDE[t][0]}]
         else:
@@ -369,7 +377,6 @@ def step_earnings(args) -> None:
             n += table == "earnings_8k"
         db.commit()
         log.info("%s: CIK %d %s (%s), %d 8-K 2.02 filings", t, cik, sub["name"], status, n)
-    db.close()
 
 
 # ---------------------------------------------------------------- build
