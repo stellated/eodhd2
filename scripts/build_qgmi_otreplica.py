@@ -389,6 +389,11 @@ def replica_rows(db: sqlite3.Connection, rebalances: list[str], occ_names: dict)
     for t, n in db.execute("SELECT DISTINCT ticker, name FROM wb_rows"):
         if n:
             all_names.setdefault(norm(t), set()).add(n)
+    # names from an earlier archive (the hold-out's work db holds only later
+    # captures, on which an index option can be listed by its symbol alone)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'prior_names'").fetchone():
+        for t, n in db.execute("SELECT ticker, name FROM prior_names"):
+            all_names.setdefault(norm(t), set()).add(n)
     effective = db.execute("SELECT e.ticker, e.effective, e.ts FROM wb_effective e JOIN "
                            "wb_captures c USING (source, ts) WHERE c.error IS NULL").fetchall()
     occ_name = dict(db.execute("SELECT ticker, name FROM wb_rows WHERE source = 'occ_csv'"))

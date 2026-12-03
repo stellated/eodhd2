@@ -21,6 +21,8 @@ Dates:
   REPLICA_THROUGH.
 
 Steps, into one local work db (--db, e.g. ~/data/qgmi_holdout.db):
+  names   the in-sample archive's list names (--otreplica-db), so an index
+          option listed by symbol alone is still read as one
   lists   Wayback captures of the weeklys lists from LISTS_FROM on, the
           daily capture's raw lists (--optionable-raw), EODHD's symbol lists
   bars    every code's daily bars, plain symbol, through ticker_aliases
@@ -38,6 +40,7 @@ Steps, into one local work db (--db, e.g. ~/data/qgmi_holdout.db):
       --sda-db sda.db --optionable-db optionable.db --out qgmi_holdout_<date>.db
 """
 import argparse
+import csv
 import gzip
 import io
 import json
@@ -234,7 +237,45 @@ def fetch_start(first_date: str) -> date:
     return max(FETCH_FROM, date.fromisoformat(first_date) - timedelta(days=LOOKBACK_DAYS))
 
 
+def step_names(args) -> None:
+    """Copy the in-sample archive's list names (otreplica.db, captures to
+    2024-09) into `prior_names`, so the replica reads a ticker as an index
+    option or ADR from any list, as it did in-sample."""
+    src = sqlite3.connect(f"file:{args.otreplica_db}?mode=ro", uri=True)
+    rows = src.execute("SELECT DISTINCT ticker, name FROM wb_rows WHERE name IS NOT NULL "
+                       "AND name != ''").fetchall()
+    last = src.execute("SELECT MAX(ts) FROM wb_captures").fetchone()[0]
+    src.close()
+    if last[:8] >= FIRST_HOLDOUT.strftime("%Y%m%d"):
+        raise SystemExit(f"{args.otreplica_db} has captures from {last}, in the hold-out")
+    db = sqlite3.connect(args.db)
+    db.execute("DROP TABLE IF EXISTS prior_names")
+    db.execute("CREATE TABLE prior_names (ticker TEXT NOT NULL, name TEXT NOT NULL, "
+               "PRIMARY KEY (ticker, name))")
+    db.executemany("INSERT INTO prior_names VALUES (?, ?)", rows)
+    db.commit()
+    log.info("prior_names: %d (ticker, name) pairs, captures to %s", len(rows), last)
+
+
 # ---- bars -------------------------------------------------------------------
+
+def load_holdout_aliases(conn: sqlite3.Connection, path: Path | None) -> int:
+    """Hold-out-only aliases, from a CSV outside the repo (so no hold-out code
+    is committed): old_code, new_code, effective_date, ratio, cash_price,
+    reason. Used where EODHD has moved a renamed stock's whole history to the
+    new symbol, so effective_date is the fetch start, and `reason` gives the
+    real rename date and the company's filing."""
+    if path is None:
+        return 0
+    with open(path, newline="") as f:
+        rows = [(r["old_code"], r["new_code"] or None, r["effective_date"],
+                 float(r["ratio"] or 1.0), float(r["cash_price"]) if r["cash_price"] else None,
+                 r["reason"]) for r in csv.DictReader(f)]
+    conn.executemany("INSERT OR REPLACE INTO main.ticker_aliases (old_code, new_code, "
+                     "effective_date, ratio, cash_price, reason) VALUES (?, ?, ?, ?, ?, ?)", rows)
+    log.info("%d hold-out aliases from %s", len(rows), path)
+    return len(rows)
+
 
 def step_bars(args) -> None:
     alpha = sqlite3.connect(f"file:{args.alphanume_db}?mode=ro", uri=True)
@@ -255,6 +296,7 @@ def step_bars(args) -> None:
         db.conn.execute(db.conn.execute("SELECT sql FROM sda.sqlite_master "
                                         "WHERE name = 'ticker_aliases'").fetchone()[0])
         db.conn.execute("INSERT INTO main.ticker_aliases SELECT * FROM sda.ticker_aliases")
+        load_holdout_aliases(db.conn, args.holdout_aliases)
         db.conn.commit()
         db.conn.execute("DETACH DATABASE sda")
         todo = [(c, t, d) for c, (t, d) in sorted(first.items()) if not db.conn.execute(
@@ -812,17 +854,21 @@ def step_build(args) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["lists", "bars", "old", "build"])
+    ap.add_argument("step", choices=["lists", "names", "bars", "old", "build"])
     ap.add_argument("--db", required=True, type=Path)
     ap.add_argument("--alphanume-db", type=Path)
     ap.add_argument("--sda-db", type=Path)
     ap.add_argument("--optionable-db", type=Path)
     ap.add_argument("--optionable-raw", type=Path)
+    ap.add_argument("--otreplica-db", type=Path)
+    ap.add_argument("--holdout-aliases", type=Path,
+                    help="bars: CSV of hold-out-only aliases, kept outside the repo")
     ap.add_argument("--out", type=Path)
     for name in ("holdout-work-db", "alphanume-db", "sda-db", "optionable-db"):
         add_origin_arg(ap, name)
     args = ap.parse_args()
-    {"lists": step_lists, "bars": step_bars, "old": step_old, "build": step_build}[args.step](args)
+    {"lists": step_lists, "names": step_names, "bars": step_bars, "old": step_old,
+     "build": step_build}[args.step](args)
 
 
 if __name__ == "__main__":
