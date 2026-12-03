@@ -123,6 +123,11 @@ log = logging.getLogger("build_qgmi_holdout")
 
 # ---- dates ------------------------------------------------------------------
 
+def next_month(d: date) -> date:
+    """The first calendar day of the month after d's."""
+    return date(d.year + d.month // 12, d.month % 12 + 1, 1)
+
+
 def month_firsts(start: date, end: date) -> list[str]:
     """First NYSE session of each month from start's month to end's."""
     cal = _get_calendar("US")
@@ -142,7 +147,7 @@ def holdout_rebalances(alpha: sqlite3.Connection) -> list[str]:
 
 def replica_dates(rebalances: list[str]) -> list[str]:
     last = date.fromisoformat(rebalances[-1])
-    later = [d for d in month_firsts(last + timedelta(days=1), REPLICA_THROUGH)
+    later = [d for d in month_firsts(next_month(last), REPLICA_THROUGH)
              if d > rebalances[-1]]
     return rebalances + later
 
@@ -809,7 +814,7 @@ def step_build(args) -> None:
                                            (rdates[-1],))]
     if not spy_dates or spy_dates[0] != through:
         problems.append(f"SPY has no bar on {through}, the session after {rdates[-1]}")
-    nxt = month_firsts(date.fromisoformat(rebs[-1]) + timedelta(days=1), REPLICA_THROUGH)[0]
+    nxt = month_firsts(next_month(date.fromisoformat(rebs[-1])), REPLICA_THROUGH)[0]
     exit_ = out.execute("SELECT MIN(date) FROM daily WHERE code = 'SPY.US' AND vo > 0 "
                         "AND date > ?", (nxt,)).fetchone()[0]
     if not exit_:
