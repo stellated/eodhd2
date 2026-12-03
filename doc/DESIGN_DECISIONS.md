@@ -2643,6 +2643,40 @@ should check `_old` series the same way.
 
 ---
 
+### qgmi's hold-out extract (2026-12-03)
+**Request (qgmi, `proposals/eodhd2-holdout.md`):** after Ian froze the
+strategy (tag `qgmi-frozen`), the months the in-sample extract left out:
+picks, snapshots, bars, market caps, IG and the replica, in one file
+(`scripts/build_qgmi_holdout.py`, `qgmi_holdout_2026-12-03.db`,
+`doc/QGMI_HOLDOUT.md`).
+
+**Decisions:**
+- **The reused-symbol fix is applied and marked (Ian, 2026-12-02).**
+  `daily.reuse_fix` marks the `_old` bars, and `daily_replaced` holds the
+  plain bars they replaced. qgmi records in its plan, before running,
+  which of the two runs is the test.
+- **Hold-out-only aliases live outside the repo**
+  (`~/data/qgmi_holdout_aliases.csv`, read by `bars --holdout-aliases`),
+  like jml's hold-out verdicts, so no hold-out code is committed. They
+  cover renamed stocks whose whole history EODHD has moved to the new
+  symbol, so the old symbol serves a 404, another security, or a broken
+  series. Their `effective_date` is the fetch start, and `reason` gives
+  the real date and the company's 8-K. `sda.db` isn't touched.
+- **No `_old` fix for a code aliased from its window's start.** Its bars
+  all come from the successor, which holds the company's history. One
+  `_old` series ran unbroken from the company's own prices into another
+  security's (100x), and the implied-price check stopped the build on it.
+- **The replica reads the in-sample archive's names too** (`names` step,
+  table `prior_names`). Recent lists give some index options as a bare
+  symbol, and one matched a delisted stock's symbol in EODHD's list.
+
+**Not changed:** the reuse rule's segment breaks (gaps, and shell jumps
+from under $1). A large jump between two real prices still doesn't break
+a segment. Here the alias made that moot, and the implied-price check is
+the backstop.
+
+---
+
 ## v2.0 deferred features
 
 These were discussed and explicitly deferred:

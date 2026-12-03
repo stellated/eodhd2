@@ -755,6 +755,25 @@ into a local work db (`~/data/qgmi_reuse.db`):
 Rule and use are in `doc/QGMI_REUSE.md` and `doc/DESIGN_DECISIONS.md`,
 "Reused symbols: EODHD's `_old` series".
 
+## scripts/build_qgmi_holdout.py — qgmi's hold-out extract (added 2026-12-03)
+
+The in-sample contract, the replica and the reused-symbol fix, over the
+hold-out: rebalances from 2024-11-01 to the last month in `alphanume.db`,
+replica dates to 2026-12-01, bars to 2026-12-02. Steps, into a local work
+db (`~/data/qgmi_holdout.db`, hold-out material):
+- `lists`: Wayback captures from 2024-05 on, and the daily capture's raw
+  lists.
+- `names`: the in-sample archive's list names (`otreplica.db`) into
+  `prior_names`.
+- `bars`: daily bars through `ticker_aliases` (`sda.db`'s, plus the
+  hold-out CSV given by `--holdout-aliases`).
+- `old`: `_old` variants' raw CSVs.
+- `build`: the extract, with `reuse_fix`/`daily_replaced`, and the
+  request's acceptance checks (hard).
+
+See `doc/QGMI_HOLDOUT.md` and `doc/DESIGN_DECISIONS.md`, "qgmi's hold-out
+extract".
+
 ## Dependencies
 
 ```
