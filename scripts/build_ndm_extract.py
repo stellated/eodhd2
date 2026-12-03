@@ -97,6 +97,24 @@ CIK_OVERRIDE = {
     "BITF": (1812477, "Bitfarms Ltd, now Keel Infrastructure; files 6-K/40-F as a foreign "
                       "issuer in this period, so no 8-K earnings dates"),
     "GE": (40545, "General Electric Co; EODHD's name is GE Aerospace, the same company"),
+    # CHANGED: controls whose ticker EDGAR's search no longer lists, or lists for a
+    # later company; CIKs from EDGAR full-text search of 2024 10-Qs (period ticker shown)
+    # or the company's own submissions with periodic reports in the period.
+    "AKTS": (1584754, "Akoustis Technologies; EDGAR's search lists AKTS for another company"),
+    "LIFE": (1339970, "aTyr Pharma; EDGAR's search lists LIFE for another company"),
+    "BIG": (768835, "Big Lots Inc"),
+    "BYON": (1130713, "Beyond, Inc. (formerly Overstock.com)"),
+    "GLT": (41719, "Glatfelter Corp"),
+    "SAVE": (1498710, "Spirit Airlines, Inc."),
+    "MNMD": (1813814, "Mind Medicine (MindMed) Inc."),
+    "IRBT": (1159167, "iRobot Corp"),
+    "AFMD": (1608390, "Affimed N.V.; files 20-F as a foreign issuer, so no 8-K earnings "
+                      "dates"),
+    "TELL": (61398, "Tellurian Inc"),
+    "TUP": (1008654, "Tupperware Brands Corp"),
+    "VERV": (1840574, "Verve Therapeutics"),
+    "PLL": (1728205, "Piedmont Lithium Inc. (EODHD: Ltd ADR, its form before 2021)"),
+    "LEG": (58492, "Leggett & Platt Inc"),
 }
 UA = "Mozilla/5.0 (X11; Linux x86_64) eodhd2-research"
 NY = ZoneInfo("America/New_York")
@@ -325,6 +343,33 @@ def step_earnings(args) -> None:
     db.close()
 
 
+def cik_by_name(eodhd_name: str | None, ticker_hits: list[dict]) -> int | str | None:
+    """CHANGED: the CIK for a ticker EDGAR's search no longer lists (delisted, taken
+    over, renamed): among EDGAR entities found by the ticker or by EODHD's name
+    whose name starts with the same word, the one that filed a periodic report
+    (10-Q/10-K/20-F/40-F) in EARNINGS_FROM..CUTOFF. Returns the CIK if exactly
+    one does, else a note saying why not (None without a name)."""
+    if not eodhd_name:
+        return None
+    query = re.sub(r"[^\w\s&-]", " ", eodhd_name)
+    hits = ticker_hits + _sec("https://efts.sec.gov/LATEST/search-index",
+                              {"keysTyped": query}).json()["hits"]["hits"]
+    ciks = []
+    for h in hits:
+        if same_issuer(h["_source"].get("entity"), eodhd_name) and int(h["_id"]) not in ciks:
+            ciks.append(int(h["_id"]))
+    filers = []
+    for cik in ciks[:6]:
+        _, rows = filings(cik)
+        if any(r["form"] in PERIODIC_FORMS and EARNINGS_FROM <= r["filingDate"] <= CUTOFF
+               for r in rows):
+            filers.append(cik)
+    if len(filers) == 1:
+        return filers[0]
+    return (f"name search: {len(filers)} same-named filers with periodic reports"
+            + (f" (CIKs {', '.join(map(str, filers))})" if filers else ""))
+
+
 def earnings_for(db: sqlite3.Connection, tickers: list[str], symbols: dict[str, str]) -> None:
     """EDGAR company and Item 2.02 8-Ks for each ticker into db's edgar_company,
     earnings_8k and periodic_reports. symbols: {ticker: EODHD symbol} where
@@ -334,6 +379,7 @@ def earnings_for(db: sqlite3.Connection, tickers: list[str], symbols: dict[str, 
         if db.execute("SELECT 1 FROM edgar_company WHERE ticker = ?", (t,)).fetchone():
             continue
         eodhd_name = names.get(symbols.get(t, t))
+        by_name = None
         if t in CIK_OVERRIDE:
             match = [{"_id": CIK_OVERRIDE[t][0]}]
         else:
@@ -341,12 +387,16 @@ def earnings_for(db: sqlite3.Connection, tickers: list[str], symbols: dict[str, 
                         {"keysTyped": t}).json()["hits"]["hits"]
             match = [h for h in hits if t in [x.strip() for x in
                                               (h["_source"].get("tickers") or "").split(",")]]
+            if not match:  # CHANGED: EDGAR drops a ticker once it stops trading under it
+                by_name = cik_by_name(eodhd_name, hits)
+                if isinstance(by_name, int):
+                    match = [{"_id": by_name}]
         if not match:
+            note = "no EDGAR company lists this ticker now" + (f"; {by_name}" if by_name else "")
             db.execute("INSERT INTO edgar_company (ticker, eodhd_name, status, note) "
-                       "VALUES (?,?,?,?)", (t, eodhd_name, "unmapped",
-                                            "no EDGAR company lists this ticker now"))
+                       "VALUES (?,?,?,?)", (t, eodhd_name, "unmapped", note))
             db.commit()
-            log.warning("%s: no EDGAR company", t)
+            log.warning("%s: no EDGAR company (%s)", t, by_name or "no name match")
             continue
         cik = int(match[0]["_id"])
         sub, rows = filings(cik)
@@ -354,9 +404,14 @@ def earnings_for(db: sqlite3.Connection, tickers: list[str], symbols: dict[str, 
         names_ok = same_issuer(sub["name"], eodhd_name) or any(
             same_issuer(f["name"], eodhd_name) for f in sub.get("formerNames", []))
         status = "ok" if names_ok or t in CIK_OVERRIDE else "check_name"
+        note = CIK_OVERRIDE.get(t, (None, None))[1]
+        if by_name is not None:  # CHANGED
+            status = "ok_by_name" if names_ok else "check_name"
+            note = ("matched by EODHD's name: EDGAR no longer lists the ticker, and this is "
+                    "the only same-named filer with periodic reports in the period")
         db.execute("INSERT INTO edgar_company VALUES (?,?,?,?,?,?,?,?)",
                    (t, cik, sub["name"], ",".join(sub.get("tickers", [])), former,
-                    eodhd_name, status, CIK_OVERRIDE.get(t, (None, None))[1]))
+                    eodhd_name, status, note))
         n = 0
         for f in rows:
             if f["form"] in ("8-K", "8-K/A") and "2.02" in (f["items"] or ""):
