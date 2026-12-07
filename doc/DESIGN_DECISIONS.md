@@ -2694,10 +2694,11 @@ used by every project's extracts and stay.
   and after, `ticker_aliases`, `ig_margins` and `ig_margins_resolved`
   hash identically. `RCLONE_REMOTE` in `ops/daily-update.env` now names
   `mars/refdata.db`.
-- **The last full copy is kept** as `mars/sda.2026-12-07.keep.db`
-  (moved, not copied: it is the final `sda.db`, with IG through the
-  2026-12-06 run). The older weekly `sda.<date>.db` snapshots no longer
-  match the prune's base name, so they stay until deleted by hand.
+- **Old copies deleted (Ian):** the final full `sda.db` (briefly kept as
+  `sda.2026-12-07.keep.db`), the weekly `sda.<date>.db` snapshots,
+  `sda.2026-10-25.complete.db`, `sda.2026-10-31.keep.db` and
+  `extracts/sda/`. The only full copies left are the dated source copies
+  of delivered qgmi and ndm extracts (`sda.<date>.extract-*.db`).
 - **The weekly snapshot moves to the IG run.** `snapshot_and_prune()` is
   now in `ops/lib_rclone_sync.sh`, and `run_ig_margins.sh` calls it on
   Saturdays, whether or not IG's file was new (so a week without a new
@@ -2708,7 +2709,8 @@ used by every project's extracts and stay.
 - **Kept, not run:** `daily_update.py`, `run_daily_update.sh`,
   `update_outcomes()` and the tips code, and `build_sda_extract.py`
   (which still expects the old tables). Re-enabling the pipeline would
-  need the tables back, from the keep copy.
+  need the tables back, from the newest `sda.<date>.extract-*.db` (tips
+  and prices to 2026-12-02), refetching after that.
 
 **Effect on the venus move:** eodhd2 on venus has no scheduled jobs, and
 the IG split planned in `doc/MIGRATION_TO_VENUS.md` isn't needed. The IG
