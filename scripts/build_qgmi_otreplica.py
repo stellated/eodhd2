@@ -42,9 +42,9 @@ Steps, all into one local db (--db, e.g. ~/data/otreplica.db):
 
   build_qgmi_otreplica.py lists --db ~/data/otreplica.db
   build_qgmi_otreplica.py bars  --db ~/data/otreplica.db \\
-      --qgmi-extract qgmi_insample_2026-10-29.db --sda-db sda.db
+      --qgmi-extract qgmi_insample_2026-10-29.db --refdata-db refdata.db
   build_qgmi_otreplica.py build --db otreplica.<date>.db \\
-      --qgmi-extract qgmi_insample_2026-10-29.db --sda-db sda.db \\
+      --qgmi-extract qgmi_insample_2026-10-29.db --refdata-db refdata.db \\
       --optionable-db ~/data/optionable.db --out qgmi_otreplica_<date>.db
 """
 import argparse
@@ -455,7 +455,7 @@ def occ_names_now(optionable_db: Path | None) -> dict:
     return names
 
 
-def step_bars(db_path: Path, qgmi_path: Path, sda_path: Path,
+def step_bars(db_path: Path, qgmi_path: Path, ref_path: Path,
               optionable_db: Path | None) -> None:
     qgmi = sqlite3.connect(f"file:{qgmi_path}?mode=ro", uri=True)
     have = {c for (c,) in qgmi.execute("SELECT code FROM fetch_status")}
@@ -465,13 +465,13 @@ def step_bars(db_path: Path, qgmi_path: Path, sda_path: Path,
     token = os.environ["EODHD_API_TOKEN"]
     with Database(db_path) as db:
         db.conn.execute(_DDL_STATUS)
-        db.conn.execute("ATTACH DATABASE ? AS sda", (f"file:{sda_path}?mode=ro",))
+        db.conn.execute("ATTACH DATABASE ? AS ref", (f"file:{ref_path}?mode=ro",))
         db.conn.execute("DROP TABLE IF EXISTS main.ticker_aliases")
-        db.conn.execute(db.conn.execute("SELECT sql FROM sda.sqlite_master "
+        db.conn.execute(db.conn.execute("SELECT sql FROM ref.sqlite_master "
                                         "WHERE name = 'ticker_aliases'").fetchone()[0])
-        db.conn.execute("INSERT INTO main.ticker_aliases SELECT * FROM sda.ticker_aliases")
+        db.conn.execute("INSERT INTO main.ticker_aliases SELECT * FROM ref.ticker_aliases")
         db.conn.commit()
-        db.conn.execute("DETACH DATABASE sda")
+        db.conn.execute("DETACH DATABASE ref")
         first: dict[str, tuple[str, str]] = {}
         for r in replica_rows(db.conn, rebs, occ_names_now(optionable_db)):
             if r["member"] and r["code"] not in have and r["code"] not in first:
@@ -492,13 +492,13 @@ def step_bars(db_path: Path, qgmi_path: Path, sda_path: Path,
             time.sleep(0.05)
 
 
-def ig_rows(sda_path: Path, pairs: dict[str, list[str]]) -> list[tuple]:
+def ig_rows(ref_path: Path, pairs: dict[str, list[str]]) -> list[tuple]:
     """IG rows for {rebalance: [codes]}: as build_qgmi_extract.py step 7,
     the latest snapshot IG generated on or before the rebalance, resolved
     through ticker_aliases."""
     ig = sqlite3.connect(":memory:")
-    ig.execute("ATTACH DATABASE ? AS sda", (f"file:{sda_path}?mode=ro",))
-    snaps = ig.execute("SELECT download_date, source_modified FROM sda.ig_margins "
+    ig.execute("ATTACH DATABASE ? AS ref", (f"file:{ref_path}?mode=ro",))
+    snaps = ig.execute("SELECT download_date, source_modified FROM ref.ig_margins "
                        "GROUP BY download_date ORDER BY source_modified, download_date").fetchall()
     choice = {}
     for reb in pairs:
@@ -506,14 +506,14 @@ def ig_rows(sda_path: Path, pairs: dict[str, list[str]]) -> list[tuple]:
         if before:
             choice[reb] = before[-1]
     for name in ("ig_margins", "ticker_aliases"):
-        ig.execute(ig.execute("SELECT sql FROM sda.sqlite_master WHERE name = ?", (name,)
+        ig.execute(ig.execute("SELECT sql FROM ref.sqlite_master WHERE name = ?", (name,)
                               ).fetchone()[0].replace("IF NOT EXISTS ", ""))
-    ig.execute("INSERT INTO main.ticker_aliases SELECT * FROM sda.ticker_aliases")
+    ig.execute("INSERT INTO main.ticker_aliases SELECT * FROM ref.ticker_aliases")
     for dl in sorted({s[0] for s in choice.values()}):
-        ig.execute("INSERT INTO main.ig_margins SELECT * FROM sda.ig_margins "
+        ig.execute("INSERT INTO main.ig_margins SELECT * FROM ref.ig_margins "
                    "WHERE download_date = ?", (dl,))
     ig.commit()
-    ig.execute("DETACH DATABASE sda")
+    ig.execute("DETACH DATABASE ref")
     create_resolved_view(ig)
     ig.execute("CREATE TEMP TABLE resolved AS SELECT * FROM ig_margins_resolved")
     ig.execute("CREATE INDEX temp.resolved_ix ON resolved (download_date, code)")
@@ -534,7 +534,7 @@ def ig_rows(sda_path: Path, pairs: dict[str, list[str]]) -> list[tuple]:
 def step_build(args) -> None:
     sources = {**source_info("otreplica_db", args.db, args.otreplica_db_origin),
                **source_info("qgmi_extract", args.qgmi_extract, args.qgmi_extract_origin),
-               **source_info("sda_db", args.sda_db, args.sda_db_origin),
+               **source_info("refdata_db", args.refdata_db, args.refdata_db_origin),
                **source_info("optionable_db", args.optionable_db, args.optionable_db_origin)}
     if args.out.exists():
         raise SystemExit(f"{args.out} exists; remove it first")
@@ -634,7 +634,7 @@ def step_build(args) -> None:
                 "ig_code TEXT, renamed_on TEXT, age_days INTEGER, " + ", ".join(cols)
                 + ", PRIMARY KEY (rebalance_date, code))")
     out.executemany(f"INSERT INTO ig_margins VALUES ({', '.join('?' * (len(cols) + 5))})",
-                    ig_rows(args.sda_db, members))
+                    ig_rows(args.refdata_db, members))
     out.commit()
 
     # overlap with Optionable Tickers (has_weeklies = 1), raw and after $50m
@@ -719,10 +719,10 @@ def main() -> None:
     ap.add_argument("step", choices=["lists", "bars", "build"])
     ap.add_argument("--db", required=True, type=Path)
     ap.add_argument("--qgmi-extract", type=Path)
-    ap.add_argument("--sda-db", type=Path)
+    ap.add_argument("--refdata-db", type=Path)
     ap.add_argument("--optionable-db", type=Path)
     ap.add_argument("--out", type=Path)
-    for name in ("otreplica-db", "qgmi-extract", "sda-db", "optionable-db"):
+    for name in ("otreplica-db", "qgmi-extract", "refdata-db", "optionable-db"):
         add_origin_arg(ap, name)
     args = ap.parse_args()
     if args.step == "lists":
@@ -730,7 +730,7 @@ def main() -> None:
         step_lists(con)
         con.close()
     elif args.step == "bars":
-        step_bars(args.db, args.qgmi_extract, args.sda_db, args.optionable_db)
+        step_bars(args.db, args.qgmi_extract, args.refdata_db, args.optionable_db)
     else:
         step_build(args)
 

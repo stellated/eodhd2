@@ -41,7 +41,7 @@ Steps, into one local work db (--db, e.g. ~/data/ndm_controls.db):
   build_ndm_controls.py bars --db ~/data/ndm_controls.db --ndm-db ndm.db
   build_ndm_controls.py earnings --db ~/data/ndm_controls.db
   build_ndm_controls.py build --db ndm_controls.<date>.db --ndm-db ndm.db \\
-      --sda-db sda.db [sources as for select] --out ndm_controls_<date>.db
+      --refdata-db refdata.db [sources as for select] --out ndm_controls_<date>.db
 """
 import argparse
 import json
@@ -433,7 +433,7 @@ def step_build(args) -> None:
                **source_info("reuse_extract", args.reuse_extract, args.reuse_extract_origin),
                **source_info("otreplica_db", args.otreplica_db, args.otreplica_db_origin),
                **source_info("alphanume_db", args.alphanume_db, args.alphanume_db_origin),
-               **source_info("sda_db", args.sda_db, args.sda_db_origin)}
+               **source_info("refdata_db", args.refdata_db, args.refdata_db_origin)}
     if args.out.exists():
         sys.exit(f"{args.out} exists")
     src = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
@@ -496,7 +496,7 @@ def step_build(args) -> None:
         k = (date.fromisoformat(trade) - timedelta(days=1)).isoformat()
         keyed[k].add(code)
         back[k] = trade
-    rows = ig_rows(args.sda_db, {k: sorted(v) for k, v in keyed.items()})
+    rows = ig_rows(args.refdata_db, {k: sorted(v) for k, v in keyed.items()})
     out.executemany(f"INSERT OR REPLACE INTO ig VALUES ({','.join('?' * (5 + len(ig_cols)))})",
                     [(back[r[0]], r[1], r[2], r[3], r[4] + 1, *r[5:]) for r in rows])
 
@@ -639,7 +639,7 @@ def main() -> None:
     p.add_argument("step", choices=["select", "bars", "earnings", "build"])
     p.add_argument("--db", required=True, type=Path)
     for name in ("ndm-db", "universe-db", "reuse-extract", "otreplica-db", "alphanume-db",
-                 "sda-db"):
+                 "refdata-db"):
         p.add_argument(f"--{name}", type=Path)
         add_origin_arg(p, name)
     p.add_argument("--controls-db-origin")

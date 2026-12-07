@@ -2677,6 +2677,44 @@ the backstop.
 
 ---
 
+### Tips pipeline retired; sda.db becomes refdata.db (2026-12-07)
+**Decision (Ian):** the sda analysis project is discontinued (no profit
+potential), and with it the tips pipeline: the Saturday `all-price` run
+(tip emails, daily and 5m prices, `outcomes`, the nightly checks). Ian
+removed its timer. `ticker_aliases` and the IG history are
+used by every project's extracts and stay.
+
+**What changed:**
+- **The db is cut down and renamed.** `daily`, `intraday_5m`,
+  `tip_details`, `tip_exchange`, `outcomes` and `intraday_unavailable`
+  were dropped and the rest vacuumed into `refdata.db` (490 MB, from
+  2.2 GB; `intraday_5m` alone was about 1.6 GB with its index). Before
+  and after, `ticker_aliases`, `ig_margins` and `ig_margins_resolved`
+  hash identically. `RCLONE_REMOTE` in `ops/daily-update.env` now names
+  `mars/refdata.db`.
+- **The last full copy is kept** as `mars/sda.2026-12-07.keep.db`
+  (moved, not copied: it is the final `sda.db`, with IG through the
+  2026-12-06 run). The older weekly `sda.<date>.db` snapshots no longer
+  match the prune's base name, so they stay until deleted by hand.
+- **The weekly snapshot moves to the IG run.** `snapshot_and_prune()` is
+  now in `ops/lib_rclone_sync.sh`, and `run_ig_margins.sh` calls it on
+  Saturdays, whether or not IG's file was new (so a week without a new
+  file still gets one). Snapshots are `refdata.<date>.db`.
+- **Builders take `--refdata-db`** (was `--sda-db`), and record it in
+  `extract_info` as `refdata_db_*`. Delivered extracts keep their
+  `sda_db_*` keys.
+- **Kept, not run:** `daily_update.py`, `run_daily_update.sh`,
+  `update_outcomes()` and the tips code, and `build_sda_extract.py`
+  (which still expects the old tables). Re-enabling the pipeline would
+  need the tables back, from the keep copy.
+
+**Effect on the venus move:** eodhd2 on venus has no scheduled jobs, and
+the IG split planned in `doc/MIGRATION_TO_VENUS.md` isn't needed. The IG
+job (mars) and alias research (by hand) are `refdata.db`'s two writers,
+never at once, both through `safe_push()`.
+
+---
+
 ## v2.0 deferred features
 
 These were discussed and explicitly deferred:

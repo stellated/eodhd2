@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Wrapper for the daily eodhd-ig-margins systemd service: pulls the same
-# canonical db used by run_daily_update.sh (sda.db), runs
+# canonical db (refdata.db: ticker_aliases and IG history), runs
 # scripts/get_ig_margins.py against it, pushes it back, then archives the
 # raw downloaded spreadsheet (every country, not just AU/US) to remote
 # storage for continuity with its predecessor's monthly archive on the
 # old "nebula" machine -- see doc/DESIGN_DECISIONS.md ("IG tiered
 # margins").
+#
+# On Saturdays it also takes the weekly dated snapshot of the db
+# (snapshot_and_prune(), from lib_rclone_sync.sh), pushed or not: since
+# the tips pipeline was retired (2026-12-07) this is the only job that
+# takes one.
 #
 # Shares its pull/push/staleness-check mechanism with run_daily_update.sh
 # via ops/lib_rclone_sync.sh, rather than duplicating it -- both wrappers
@@ -67,6 +72,7 @@ pull_db
 if ! compgen -G "${XLSX_DIR}/*.xlsx" > /dev/null; then
     echo "[daily-update] no new version of IG's file -- nothing to push"
     rm -rf "${WORK_DIR}"
+    [ "$(date +%u)" = 6 ] && snapshot_and_prune
     exit 0
 fi
 
@@ -91,5 +97,9 @@ shopt -u nullglob
 
 echo "[daily-update] cleaning up local scratch copy"
 rm -rf "${WORK_DIR}"
+
+if [ "$(date +%u)" = 6 ]; then
+    snapshot_and_prune
+fi
 
 echo "[daily-update] done"

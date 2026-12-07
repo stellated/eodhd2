@@ -7,7 +7,7 @@ Sources, all opened read-only:
   Market Cap, Ticker Classification (raw responses, parsed here);
 - universe.db: EODHD daily bars from get_universe_daily.py, with its
   fetch_status and ticker_aliases;
-- sda.db: ig_margins, for IG's snapshot nearest before each rebalance.
+- refdata.db: ig_margins, for IG's snapshot nearest before each rebalance.
 
 Timing (Ian, 2026-10-29): QGMI publishes at 16:05 ET on `date` (the
 rebalance date), traded at the next open, held to the open after the next
@@ -23,7 +23,7 @@ request lists run at the end; a failed hard check raises, before the file
 is marked read-only.
 
   build_qgmi_extract.py --alphanume-db ~/data/alphanume.db \\
-      --universe-db ~/data/universe.db --sda-db sda.db --out qgmi_insample.db
+      --universe-db ~/data/universe.db --refdata-db refdata.db --out qgmi_insample.db
 """
 import argparse
 import json
@@ -118,18 +118,18 @@ def main() -> None:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--alphanume-db", required=True, type=Path)
     parser.add_argument("--universe-db", required=True, type=Path)
-    parser.add_argument("--sda-db", required=True, type=Path)
+    parser.add_argument("--refdata-db", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--first-rebalance", type=date.fromisoformat, default=FIRST_REBALANCE)
     parser.add_argument("--last-rebalance", type=date.fromisoformat, default=LAST_REBALANCE)
     parser.add_argument("--bars-through", type=date.fromisoformat, default=BARS_THROUGH)
-    for name in ("alphanume-db", "universe-db", "sda-db"):
+    for name in ("alphanume-db", "universe-db", "refdata-db"):
         add_origin_arg(parser, name)
     args = parser.parse_args()
     # which files this was built from, hashed before anything reads them
     sources = {**source_info("alphanume_db", args.alphanume_db, args.alphanume_db_origin),
                **source_info("universe_db", args.universe_db, args.universe_db_origin),
-               **source_info("sda_db", args.sda_db, args.sda_db_origin)}
+               **source_info("refdata_db", args.refdata_db, args.refdata_db_origin)}
     first, last, through = (args.first_rebalance.isoformat(), args.last_rebalance.isoformat(),
                             args.bars_through.isoformat())
 
@@ -226,8 +226,8 @@ def main() -> None:
     # 7. IG: for each rebalance, the latest snapshot IG generated on or before
     # it (it generates about 23:00 UTC, before the next open), resolved
     # through ticker_aliases, for that month's universe and picks.
-    out.execute("ATTACH DATABASE ? AS sda", (f"file:{args.sda_db}?mode=ro",))
-    snaps = out.execute("SELECT download_date, source_modified FROM sda.ig_margins "
+    out.execute("ATTACH DATABASE ? AS ref", (f"file:{args.refdata_db}?mode=ro",))
+    snaps = out.execute("SELECT download_date, source_modified FROM ref.ig_margins "
                         "GROUP BY download_date ORDER BY source_modified, download_date"
                         ).fetchall()
     choice = {}
@@ -241,17 +241,17 @@ def main() -> None:
                 + ", ".join(cols) + ", PRIMARY KEY (rebalance_date, code))")
     # The view is slow over all 3M rows: build it over just the chosen snapshots.
     ig = sqlite3.connect(":memory:")
-    ig.execute("ATTACH DATABASE ? AS sda", (f"file:{args.sda_db}?mode=ro",))
-    ig.execute(out.execute("SELECT sql FROM sda.sqlite_master WHERE name = 'ig_margins'"
+    ig.execute("ATTACH DATABASE ? AS ref", (f"file:{args.refdata_db}?mode=ro",))
+    ig.execute(out.execute("SELECT sql FROM ref.sqlite_master WHERE name = 'ig_margins'"
                            ).fetchone()[0].replace("IF NOT EXISTS ", ""))
-    ig.execute(out.execute("SELECT sql FROM sda.sqlite_master WHERE name = 'ticker_aliases'"
+    ig.execute(out.execute("SELECT sql FROM ref.sqlite_master WHERE name = 'ticker_aliases'"
                            ).fetchone()[0])
-    ig.execute("INSERT INTO main.ticker_aliases SELECT * FROM sda.ticker_aliases")
+    ig.execute("INSERT INTO main.ticker_aliases SELECT * FROM ref.ticker_aliases")
     for dl in sorted({s[0] for s in choice.values()}):
-        ig.execute("INSERT INTO main.ig_margins SELECT * FROM sda.ig_margins "
+        ig.execute("INSERT INTO main.ig_margins SELECT * FROM ref.ig_margins "
                    "WHERE download_date = ?", (dl,))
     ig.commit()
-    ig.execute("DETACH DATABASE sda")  # else the view's DROP VIEW finds sda's own
+    ig.execute("DETACH DATABASE ref")  # else the view's DROP VIEW finds ref's own
     create_resolved_view(ig)
     ig.execute("CREATE TEMP TABLE resolved AS SELECT * FROM ig_margins_resolved")
     ig.execute("CREATE INDEX temp.resolved_ix ON resolved (download_date, code)")
@@ -269,7 +269,7 @@ def main() -> None:
                             (reb, row[0], row[1], row[2], age, *row[3:]))
     ig.close()
     out.commit()
-    out.execute("DETACH DATABASE sda")
+    out.execute("DETACH DATABASE ref")
 
     # 8. Bar gaps and the universe-size check, on each rebalance day's close.
     out.execute("CREATE TABLE bar_gaps (rebalance_date TEXT NOT NULL, code TEXT NOT NULL, "

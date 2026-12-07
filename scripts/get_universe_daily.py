@@ -4,21 +4,21 @@ universe.db (qgmi's data request, row 3 and 4: every ticker that was ever
 in a monthly snapshot, plus QGMI's own picks, SPY and the 11 SPDR sector
 ETFs).
 
-universe.db is separate from sda.db (Ian, 2026-10-29): it isn't tied to
-the tips, and sda.db is pulled and pushed every weekday. Like alphanume.db
+universe.db is separate from the shared db (Ian, 2026-10-29: then sda.db,
+pulled and pushed every weekday; refdata.db since 2026-12-07). Like alphanume.db
 it lives on mars and is copied to OneDrive afterwards by hand; nothing
 else writes it.
 
 Each ticker is fetched once, from LOOKBACK_DAYS before its first
 appearance (13 months of momentum lookback) to --end, through
-ticker_aliases (copied into universe.db from sda.db with --aliases-from)
+ticker_aliases (copied into universe.db from refdata.db with --aliases-from)
 so a renamed ticker's series continues under its old symbol. The result
 of every ticker goes in `fetch_status`, so a rerun skips tickers already
 done and the extract can list gaps rather than drop them (survivorship).
 One request a ticker, whatever the range: 1 EODHD call each.
 
   get_universe_daily.py --alphanume-db ~/data/alphanume.db \\
-      --db-path ~/data/universe.db --aliases-from sda.db [--limit N]
+      --db-path ~/data/universe.db --aliases-from refdata.db [--limit N]
 """
 import argparse
 import json
@@ -96,18 +96,18 @@ def fetch_plan(first: dict[str, date]) -> list[tuple[str, str, date]]:
     return sorted((t, code, start) for code, (t, start) in plan.items())
 
 
-def copy_aliases(db: Database, sda_path: Path) -> int:
-    db.conn.execute("ATTACH DATABASE ? AS sda", (f"file:{sda_path}?mode=ro",))
+def copy_aliases(db: Database, ref_path: Path) -> int:
+    db.conn.execute("ATTACH DATABASE ? AS ref", (f"file:{ref_path}?mode=ro",))
     try:
         sql = db.conn.execute(
-            "SELECT sql FROM sda.sqlite_master WHERE name = 'ticker_aliases'"
+            "SELECT sql FROM ref.sqlite_master WHERE name = 'ticker_aliases'"
         ).fetchone()[0]
         db.conn.execute("DROP TABLE IF EXISTS main.ticker_aliases")
         db.conn.execute(sql)
-        db.conn.execute("INSERT INTO main.ticker_aliases SELECT * FROM sda.ticker_aliases")
+        db.conn.execute("INSERT INTO main.ticker_aliases SELECT * FROM ref.ticker_aliases")
         db.conn.commit()
     finally:
-        db.conn.execute("DETACH DATABASE sda")
+        db.conn.execute("DETACH DATABASE ref")
     return db.conn.execute("SELECT COUNT(*) FROM ticker_aliases").fetchone()[0]
 
 
@@ -137,7 +137,7 @@ def main() -> None:
     parser.add_argument("--alphanume-db", required=True, type=Path)
     parser.add_argument("--db-path", required=True, type=Path)
     parser.add_argument("--aliases-from", type=Path,
-                        help="sda.db to copy ticker_aliases from (replaces universe.db's copy)")
+                        help="refdata.db to copy ticker_aliases from (replaces universe.db's copy)")
     parser.add_argument("--end", type=date.fromisoformat, default=date.today())
     parser.add_argument("--limit", type=int, help="fetch at most N tickers this run")
     args = parser.parse_args()

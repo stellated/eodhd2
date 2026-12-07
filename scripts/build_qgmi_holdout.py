@@ -26,18 +26,18 @@ Steps, into one local work db (--db, e.g. ~/data/qgmi_holdout.db):
   lists   Wayback captures of the weeklys lists from LISTS_FROM on, the
           daily capture's raw lists (--optionable-raw), EODHD's symbol lists
   bars    every code's daily bars, plain symbol, through ticker_aliases
-          (copied from --sda-db); refuses until SPY has a BARS_THROUGH bar
+          (copied from --refdata-db); refuses until SPY has a BARS_THROUGH bar
   old     the raw daily CSV of every `_old` variant of those codes
   build   the extract (--out) and the request's acceptance checks
 
   build_qgmi_holdout.py lists --db ~/data/qgmi_holdout.db \\
       --optionable-raw ~/data/optionable_raw
   build_qgmi_holdout.py bars --db ~/data/qgmi_holdout.db \\
-      --alphanume-db alphanume.db --sda-db sda.db --optionable-db optionable.db
+      --alphanume-db alphanume.db --refdata-db refdata.db --optionable-db optionable.db
   build_qgmi_holdout.py old --db ~/data/qgmi_holdout.db --alphanume-db alphanume.db \\
       --optionable-db optionable.db
   build_qgmi_holdout.py build --db qgmi_holdout.<date>.db --alphanume-db alphanume.db \\
-      --sda-db sda.db --optionable-db optionable.db --out qgmi_holdout_<date>.db
+      --refdata-db refdata.db --optionable-db optionable.db --out qgmi_holdout_<date>.db
 """
 import argparse
 import csv
@@ -296,14 +296,14 @@ def step_bars(args) -> None:
         if not ((spy["date"].astype(str) == BARS_THROUGH.isoformat()) & (spy["vo"] > 0)).any():
             raise SystemExit(f"EODHD has no SPY bar for {BARS_THROUGH} yet; run later")
         db.conn.execute(_DDL_STATUS)
-        db.conn.execute("ATTACH DATABASE ? AS sda", (f"file:{args.sda_db}?mode=ro",))
+        db.conn.execute("ATTACH DATABASE ? AS ref", (f"file:{args.refdata_db}?mode=ro",))
         db.conn.execute("DROP TABLE IF EXISTS main.ticker_aliases")
-        db.conn.execute(db.conn.execute("SELECT sql FROM sda.sqlite_master "
+        db.conn.execute(db.conn.execute("SELECT sql FROM ref.sqlite_master "
                                         "WHERE name = 'ticker_aliases'").fetchone()[0])
-        db.conn.execute("INSERT INTO main.ticker_aliases SELECT * FROM sda.ticker_aliases")
+        db.conn.execute("INSERT INTO main.ticker_aliases SELECT * FROM ref.ticker_aliases")
         load_holdout_aliases(db.conn, args.holdout_aliases)
         db.conn.commit()
-        db.conn.execute("DETACH DATABASE sda")
+        db.conn.execute("DETACH DATABASE ref")
         todo = [(c, t, d) for c, (t, d) in sorted(first.items()) if not db.conn.execute(
             "SELECT 1 FROM fetch_status WHERE code = ? AND status = 'ok'", (c,)).fetchone()]
         log.info("%d codes, %d to fetch", len(first), len(todo))
@@ -482,7 +482,7 @@ def reuse_fix(work, alpha, dates_of: dict, snap_of, weekly_of, rep_of, picks_of)
 def step_build(args) -> None:
     sources = {**source_info("holdout_work_db", args.db, args.holdout_work_db_origin),
                **source_info("alphanume_db", args.alphanume_db, args.alphanume_db_origin),
-               **source_info("sda_db", args.sda_db, args.sda_db_origin),
+               **source_info("refdata_db", args.refdata_db, args.refdata_db_origin),
                **source_info("optionable_db", args.optionable_db, args.optionable_db_origin)}
     if args.out.exists():
         raise SystemExit(f"{args.out} exists; remove it first")
@@ -683,7 +683,7 @@ def step_build(args) -> None:
                 "ig_code TEXT, renamed_on TEXT, age_days INTEGER, " + ", ".join(ig_cols)
                 + ", PRIMARY KEY (rebalance_date, code))")
     out.executemany(f"INSERT INTO ig_margins VALUES ({', '.join('?' * (len(ig_cols) + 5))})",
-                    ig_rows(args.sda_db, {d: sorted(c) for d, c in pairs.items()}))
+                    ig_rows(args.refdata_db, {d: sorted(c) for d, c in pairs.items()}))
     out.commit()
 
     # bar gaps, for every pick, snapshot and replica member, on the corrected bars
@@ -868,14 +868,14 @@ def main() -> None:
     ap.add_argument("step", choices=["lists", "names", "bars", "old", "build"])
     ap.add_argument("--db", required=True, type=Path)
     ap.add_argument("--alphanume-db", type=Path)
-    ap.add_argument("--sda-db", type=Path)
+    ap.add_argument("--refdata-db", type=Path)
     ap.add_argument("--optionable-db", type=Path)
     ap.add_argument("--optionable-raw", type=Path)
     ap.add_argument("--otreplica-db", type=Path)
     ap.add_argument("--holdout-aliases", type=Path,
                     help="bars: CSV of hold-out-only aliases, kept outside the repo")
     ap.add_argument("--out", type=Path)
-    for name in ("holdout-work-db", "alphanume-db", "sda-db", "optionable-db"):
+    for name in ("holdout-work-db", "alphanume-db", "refdata-db", "optionable-db"):
         add_origin_arg(ap, name)
     args = ap.parse_args()
     {"lists": step_lists, "names": step_names, "bars": step_bars, "old": step_old,

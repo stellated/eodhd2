@@ -540,6 +540,13 @@ Both use INSERT OR REPLACE. Colour columns are INTEGER (nullable Int64 in pandas
 
 ## scripts/daily_update.py — nightly automation
 
+**Retired 2026-12-07** with the tips pipeline (the sda project was
+discontinued): its timers are removed, and `refdata.db` (formerly
+`sda.db`) no longer holds `tip_details`, `outcomes` or the price tables.
+The code is kept, and this section describes it as it ran. See
+`doc/DESIGN_DECISIONS.md`, "Tips pipeline retired; sda.db becomes
+refdata.db".
+
 Run by three separate systemd timer/service pairs in `ops/`
 (`eodhd-daily-update.timer`, `-1d.timer`, `-5m.timer`) via
 `ops/run_daily_update.sh`, which pulls the canonical db from remote storage
@@ -626,11 +633,12 @@ the full rationale, including why this uses a calendar-day cutoff rather than
 checking actual row coverage in the price table.
 
 ### Weekly db snapshots and the disk-space alert (added 2026-10-11)
-After a successful Saturday `all-price` run (or any `intraday-price` run),
-`run_daily_update.sh` also takes a
-dated snapshot of the pushed db directly on the remote (server-side
-`rclone copyto`, e.g. `sda.db` → `sda.2026-10-11.db`) and prunes snapshots
-older than `SNAPSHOT_RETENTION_DAYS` (default 28). See
+On Saturdays, `run_ig_margins.sh` takes a dated snapshot of the db
+directly on the remote (server-side `rclone copyto`, e.g. `refdata.db` →
+`refdata.2026-12-12.db`), whether or not that day's IG file was new, and
+prunes snapshots older than `SNAPSHOT_RETENTION_DAYS` (default 28).
+`snapshot_and_prune()` is in `ops/lib_rclone_sync.sh`; until 2026-12-07
+the Saturday tips run called it. See
 `doc/DESIGN_DECISIONS.md` ("Weekly db snapshots + retention") for the exact
 matching/pruning rules and why this is safe to automate.
 
@@ -669,7 +677,7 @@ research this surfaces stays a manual step.
 ## scripts/get_ig_margins.py — daily IG tiered-margin load (added 2026-10-12)
 
 Downloads IG's tiered-margin spreadsheet and loads a cleaned, AU/US-only
-subset into `sda.db`'s `ig_margins` table (PK `(code, download_date)` --
+subset into `refdata.db`'s `ig_margins` table (PK `(code, download_date)` --
 this table keeps history, unlike most of this project's other tables).
 `code` is EODHD-form (`BHP.AU`, `AAPL.US`); `reuters` is kept alongside it
 as the original identifier. Two cleaning steps that aren't visible from
@@ -682,10 +690,9 @@ the old script this was adapted from:
   `tier1_rate` are set `NULL` for these rows rather than "corrected".
 
 `ops/run_ig_margins.sh` (its own daily `eodhd-ig-margins.timer`, 21:00 New York,
-independent of the weekday/Saturday/Sunday schedule) pulls/pushes the
-same `sda.db` used by `run_daily_update.sh` -- both wrappers now share
-their pull/push/staleness-check mechanism via `ops/lib_rclone_sync.sh`
-rather than duplicating it. It also archives the raw downloaded
+pulls/pushes `refdata.db` (`RCLONE_REMOTE` in `ops/daily-update.env`)
+through `ops/lib_rclone_sync.sh`; alias research writes the same file
+the same way, by hand, outside the 21:00 window. It also archives the raw downloaded
 spreadsheet (every country, not just AU/US) to `IG_ARCHIVE_RCLONE_REMOTE`,
 for continuity with this script's predecessor's monthly archive on the
 old "nebula" machine. See `doc/DESIGN_DECISIONS.md` ("IG tiered margins")
@@ -765,7 +772,7 @@ db (`~/data/qgmi_holdout.db`, hold-out material):
   lists.
 - `names`: the in-sample archive's list names (`otreplica.db`) into
   `prior_names`.
-- `bars`: daily bars through `ticker_aliases` (`sda.db`'s, plus the
+- `bars`: daily bars through `ticker_aliases` (`refdata.db`'s, plus the
   hold-out CSV given by `--holdout-aliases`).
 - `old`: `_old` variants' raw CSVs.
 - `build`: the extract, with `reuse_fix`/`daily_replaced`, and the

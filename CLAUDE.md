@@ -66,7 +66,7 @@ and report once at the end:
 - build, check, upload and verify extracts and their docs;
 - delete local scratch copies, and on OneDrive a copy that an upload of
   mine has just replaced (an older extract, doc or snapshot of my own);
-- ticker-alias research, applied to `sda.db` through `pull_db`/`safe_push`
+- ticker-alias research, applied to `refdata.db` through `pull_db`/`safe_push`
   outside the timers' windows, verified with `rclone cat | cmp`.
 
 **Still ask Ian first:**
@@ -75,7 +75,7 @@ and report once at the end:
 - touching the hold-out (scanning it, building its extract) before Ian
   says the method is frozen;
 - production writes outside the usual pull/push path, timer or systemd
-  changes, schema changes to `sda.db`;
+  changes, schema changes to `refdata.db`;
 - deleting anything that isn't a superseded copy of my own;
 - anything where I'm unsure which of these it is.
 

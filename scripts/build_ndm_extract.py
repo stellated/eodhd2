@@ -10,7 +10,7 @@ after CUTOFF is parsed, fetched or written, here or in the extract.
 Steps, all into one local db (--db, e.g. ~/data/ndm.db):
   setup     in-sample picks and Risk Regime labels from alphanume.db (raw
             bodies, parsed here), each with its available time;
-            ticker_aliases copied from an sda.db snapshot
+            ticker_aliases copied from a refdata.db snapshot
   bars      EODHD 5m and daily bars for the picked tickers and SPY, through
             ticker_aliases and SYMBOL_OVERRIDE; one 5m request per ticker
             (its whole span, under the 600-day limit) and one daily
@@ -20,10 +20,10 @@ Steps, all into one local db (--db, e.g. ~/data/ndm.db):
   build     the extract (--out) and the request's checks
 
   build_ndm_extract.py setup    --db ~/data/ndm.db --alphanume-db ~/data/alphanume.db \\
-      --sda-db sda.<date>.extract-ndm.db
+      --refdata-db refdata.<date>.extract-ndm.db
   build_ndm_extract.py bars     --db ~/data/ndm.db
   build_ndm_extract.py earnings --db ~/data/ndm.db
-  build_ndm_extract.py build    --db ndm.<date>.db --sda-db sda.<date>.extract-ndm.db \\
+  build_ndm_extract.py build    --db ndm.<date>.db --refdata-db refdata.<date>.extract-ndm.db \\
       --alphanume-db ~/data/alphanume.db --out ndm_insample_<date>.db
 
 The matched controls (request items 5a/5b) wait for ndm's matching rule
@@ -210,11 +210,11 @@ def step_setup(args) -> None:
     db.executemany("INSERT INTO risk_regime VALUES (?,?,?)",
                    [(r["date"], r["risk_regime"], ny_utc(r["date"], REGIME_PUBLISHED))
                     for r in regime])
-    db.execute("ATTACH DATABASE ? AS sda", (f"file:{args.sda_db}?mode=ro",))
+    db.execute("ATTACH DATABASE ? AS ref", (f"file:{args.refdata_db}?mode=ro",))
     db.execute("DROP TABLE IF EXISTS main.ticker_aliases")
-    db.execute(db.execute("SELECT sql FROM sda.sqlite_master WHERE name = 'ticker_aliases'"
+    db.execute(db.execute("SELECT sql FROM ref.sqlite_master WHERE name = 'ticker_aliases'"
                           ).fetchone()[0])
-    db.execute("INSERT INTO main.ticker_aliases SELECT * FROM sda.ticker_aliases")
+    db.execute("INSERT INTO main.ticker_aliases SELECT * FROM ref.ticker_aliases")
     db.commit()
     log.info("%d picks (%d dates, %d tickers), %d regime labels, %d aliases",
              len(rows), len({r[0] for r in rows}), len({r[1] for r in rows}), len(regime),
@@ -468,7 +468,7 @@ CREATE TABLE extract_info (key TEXT PRIMARY KEY, value TEXT);
 def step_build(args) -> None:
     sources = {**source_info("ndm_db", args.db, args.ndm_db_origin),
                **source_info("alphanume_db", args.alphanume_db, args.alphanume_db_origin),
-               **source_info("sda_db", args.sda_db, args.sda_db_origin)}
+               **source_info("refdata_db", args.refdata_db, args.refdata_db_origin)}
     if args.out.exists():
         sys.exit(f"{args.out} exists")
     src = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
@@ -545,7 +545,7 @@ def step_build(args) -> None:
         k = (date.fromisoformat(p[3]) - timedelta(days=1)).isoformat()
         keyed.setdefault(k, []).append(p[2])
         back[k] = p[3]
-    rows = ig_rows(args.sda_db, {k: sorted(set(v)) for k, v in keyed.items()})
+    rows = ig_rows(args.refdata_db, {k: sorted(set(v)) for k, v in keyed.items()})
     out.executemany(f"INSERT OR REPLACE INTO ig VALUES ({','.join('?' * (5 + len(ig_cols)))})",
                     [(back[r[0]], r[1], r[2], r[3], r[4] + 1, *r[5:]) for r in rows])
 
@@ -640,9 +640,9 @@ def main() -> None:
     p.add_argument("step", choices=["setup", "bars", "earnings", "build"])
     p.add_argument("--db", required=True, type=Path)
     p.add_argument("--alphanume-db", type=Path)
-    p.add_argument("--sda-db", type=Path)
+    p.add_argument("--refdata-db", type=Path)
     p.add_argument("--out", type=Path)
-    for name in ("ndm-db", "alphanume-db", "sda-db"):
+    for name in ("ndm-db", "alphanume-db", "refdata-db"):
         add_origin_arg(p, name)
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
