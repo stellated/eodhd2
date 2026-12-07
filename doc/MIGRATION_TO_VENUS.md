@@ -56,6 +56,9 @@ file every week.)
 
 ## Handing the capture jobs to copytrade
 
+The IG job's handover note is `doc/HANDOVER_IG_TO_COPYTRADE.md`
+(2026-12-07: copytrade writes the shared `refdata.db`).
+
 - **Code moves to copytrade's repo**, with its history if practical:
   - the two scripts and their wrappers;
   - `lib_rclone_sync.sh` if still needed;
