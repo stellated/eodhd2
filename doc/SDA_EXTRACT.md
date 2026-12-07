@@ -12,7 +12,7 @@ the baseline trade, every `outcomes` column) and `TICKER_ALIASES.md`
 - **`sda.db`:** a scratch pull of the live db at 2026-10-30 20:23 UTC,
   i.e. the state pushed by that morning's weekday run (05:09 EDT). It
   was deleted after the build, and `extract_info` doesn't name it.
-- **Nearest kept copy:** `mars/sda.2026-10-31.keep.db`, the snapshot
+- **Nearest kept copy (deleted 2026-12-07, sda discontinued):** `mars/sda.2026-10-31.keep.db`, the snapshot
   taken one run later.
 - **`alphanume.db`:** read in place from `~/data/alphanume.db`; its last
   fetch was 2026-10-29 03:43 UTC, so it's unchanged since

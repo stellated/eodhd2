@@ -2257,6 +2257,8 @@ nearest is the Saturday snapshot `sda.2026-10-31.db`, taken one run later.
 - **`sda.2026-10-31.db` is kept**, as the nearest named source of the
   delivered extract. It's copied to `sda.2026-10-31.keep.db`, which the
   prune doesn't match; the original rotates out as usual.
+  (Deleted 2026-12-07, with `extracts/sda/` and
+  `sda.2026-10-25.complete.db`, after the sda project was discontinued.)
 - **The delivered extract isn't rebuilt.** sda keeps it read-only with
   its checksum, so its results can be rerun from that file.
 
