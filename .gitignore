@@ -41,3 +41,6 @@ ops/eodhd-alphanume-*.timer
 *.swp
 ops/eodhd-optionable.service
 ops/eodhd-optionable.timer
+
+# Local data (mode 700): private, never committed.
+/data/
