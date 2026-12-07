@@ -6,3 +6,6 @@ from pathlib import Path
 # script from inside src/, but not when pytest imports it as `src.tips_io`.
 # Add src/ to sys.path so both import styles work under pytest.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+# The tests themselves do `from src.eodhd_io import ...`, which needs the repo
+# root on sys.path too. `python -m pytest` adds it (cwd); plain `pytest` doesn't.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
