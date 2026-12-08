@@ -73,7 +73,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-import requests
 from dotenv import load_dotenv
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -87,6 +86,7 @@ from build_qgmi_extract import (  # noqa: E402
 from extract_source import add_origin_arg, source_info  # noqa: E402
 from get_universe_daily import LOOKBACK_DAYS  # noqa: E402
 
+import eodhd_share  # noqa: E402
 from eodhd_io import csv2pandas_daily  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
@@ -148,7 +148,7 @@ def step_fetch(args) -> None:
     def get(item):
         base, sym, name, listing = item
         try:
-            r = requests.get(f"https://eodhd.com/api/eod/{sym}.US",
+            r = eodhd_share.get(f"https://eodhd.com/api/eod/{sym}.US",
                              params={"api_token": token, "fmt": "csv", "period": "d",
                                      "from": FETCH_FROM.isoformat(),
                                      "to": BARS_THROUGH.isoformat()},

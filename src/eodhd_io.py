@@ -60,6 +60,8 @@ from tenacity import (
     wait_fixed,
 )
 
+import eodhd_share
+
 # Set up logging
 logging.basicConfig(level=logging.WARNING, format="%(asctime)s - %(levelname)s - %(message)s")
 
@@ -250,8 +252,10 @@ def _start_from_actual_dates(all_dates: list, end_date: date, n: int) -> date:
 
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=4, max=10))
 def _fetch_with_retry(url: str, **kwargs) -> requests.Response:
-    """Fetch a URL with retry logic for transient failures."""
-    return requests.get(url, **kwargs)
+    """Fetch a URL with retry logic for transient failures. EODHD calls go
+    through eodhd_share.get(), which keeps copytrade's share of the key free
+    (eodhd_share.ReserveReached is a BaseException, so it isn't retried)."""
+    return eodhd_share.get(url, **kwargs)
 
 
 def _resource_snapshot() -> str:

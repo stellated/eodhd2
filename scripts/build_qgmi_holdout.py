@@ -54,7 +54,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-import requests
 from dotenv import load_dotenv
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -96,6 +95,7 @@ from get_universe_daily import (  # noqa: E402
     record,
 )
 
+import eodhd_share  # noqa: E402
 from eodhd_io import (  # noqa: E402
     Database,
     _fetch_daily_resolved,
@@ -344,7 +344,7 @@ def step_old(args) -> None:
     def get(item):
         base, sym, name, listing = item
         try:
-            r = requests.get(f"https://eodhd.com/api/eod/{sym}.US",
+            r = eodhd_share.get(f"https://eodhd.com/api/eod/{sym}.US",
                              params={"api_token": token, "fmt": "csv", "period": "d",
                                      "from": FETCH_FROM.isoformat(),
                                      "to": BARS_THROUGH.isoformat()},

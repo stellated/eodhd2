@@ -81,6 +81,7 @@ from dotenv import load_dotenv
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 sys.path.insert(0, str(SRC_DIR))
 
+import eodhd_share  # noqa: E402
 from eodhd_io import EODHD_BASE, _redact_token, fetch_daily, pandas2sqlite  # noqa: E402
 
 # (period, first day, last day); Ian, 2026-11-05
@@ -270,7 +271,7 @@ class Eodhd:
         url = f"{EODHD_BASE}/{path}"
         for attempt in range(3):
             try:
-                r = requests.get(url, params={"api_token": self.token, **params}, timeout=180)
+                r = eodhd_share.get(url, params={"api_token": self.token, **params}, timeout=180)
                 r.raise_for_status()
                 return r
             except requests.RequestException as e:

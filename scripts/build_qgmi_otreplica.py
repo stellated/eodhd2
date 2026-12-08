@@ -82,6 +82,7 @@ from get_optionable import (  # noqa: E402
 )
 from get_universe_daily import _DDL_STATUS, LOOKBACK_DAYS, record  # noqa: E402
 
+import eodhd_share  # noqa: E402
 from eodhd_io import Database, _fetch_daily_resolved, _redact_token, pandas2sqlite  # noqa: E402
 
 FIRST_REBALANCE = date(2019, 1, 2)
@@ -286,7 +287,7 @@ def symbol_index(rows: list[dict]) -> dict:
 def _get(url: str, params: dict | None = None, tries: int = 4) -> requests.Response:
     for i in range(tries):
         try:
-            r = requests.get(url, params=params, headers={"User-Agent": UA}, timeout=120)
+            r = eodhd_share.get(url, params=params, headers={"User-Agent": UA}, timeout=120)
             if r.status_code == 200 and b"Temporarily Offline" not in r.content[:2000]:
                 return r
             err = f"HTTP {r.status_code}"

@@ -45,8 +45,10 @@ from pathlib import Path
 
 import exchange_calendars as xcals
 import pandas as pd
-import requests
 from dotenv import load_dotenv
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+import eodhd_share  # noqa: E402
 
 try:
     from scripts import get_alphanume as ga
@@ -230,7 +232,7 @@ def fetch_symbols(out_dir: Path) -> None:
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, extra in (("US.csv", {}), ("US_delisted.csv", {"delisted": 1})):
-        resp = requests.get("https://eodhd.com/api/exchange-symbol-list/US", timeout=120,
+        resp = eodhd_share.get("https://eodhd.com/api/exchange-symbol-list/US", timeout=120,
                             params={"api_token": os.environ["EODHD_API_TOKEN"], "fmt": "csv",
                                     **extra})
         resp.raise_for_status()

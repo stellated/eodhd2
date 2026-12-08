@@ -2768,6 +2768,49 @@ Mac"). The plan is `doc/MIGRATION_TO_VENUS.md`.
 - **mars's `~/data` copies** are left in place for now. Ian decides when
   to free them.
 
+### Sharing the EODHD key with copytrade (2026-12-09)
+**Why:** from 2026-12-08 copytrade fetches qgmi's live data from EODHD
+itself, on the same key (Ian: nothing on the live path may depend on
+venus). eodhd2's bulk fetches must never starve it, and Ian wanted an
+automated channel rather than people passing numbers on.
+
+**The contract** is copytrade's (`doc/EODHD_USAGE.md` in copytrade's repo).
+copytrade publishes its needs daily at 18:00 New York to
+`onedrive:Data/StockDataAnalytics/mars/copytrade/eodhd_usage.json`:
+a daily reserve (twice its busiest day, at least 20,000), its
+per-minute cap (300), and its fetch windows (New York time).
+
+**eodhd2's side:** `src/eodhd_share.py`. Every eodhd2 call to eodhd.com
+goes through `eodhd_share.get()`: `eodhd_io._fetch_with_retry()` and
+the scripts' own fetchers (`build_qgmi_reuse`/`_holdout`/`_otreplica`,
+`jml_screen`, `eodhd_budget`). Before each call it:
+1. reads the contract (hourly, via rclone). If the file is missing,
+   unreadable or more than 2 days old, it uses the defaults (reserve
+   20,000; copytrade at 300 a minute; no fetching 18:00-21:00 New York
+   on the first 3 weekdays of each month), and logs that;
+2. waits while inside a window or within 15 minutes before one;
+3. reads `/api/user` (free) every 200 calls, and stops with
+   `ReserveReached` if the calls left today (UTC), less 200 intraday
+   calls' worth, would be below the reserve;
+4. keeps its own rate below 1,200 less copytrade's cap.
+
+**Decisions:**
+- **Every call, not only "large" fetches.** The contract asks this only
+  for fetches of more than a few hundred calls. Guarding every call
+  means nobody has to judge a job's size, and a small job costs one
+  rclone read and one free `/api/user` call.
+- **`ReserveReached` is a `BaseException`.** The fetchers log and skip a
+  failed ticker (`except Exception`), so an ordinary exception would be
+  swallowed once per remaining ticker. This stops the run instead. The
+  fetchers resume where they stopped, so a rerun after 00:00 UTC picks
+  up.
+- **Waiting out a window covers fetches already running,** not only new
+  ones: a fetch that runs into a window pauses until it ends.
+- **Not covered:** `get_optionable.py` (mars, 2 calls a day, moving to
+  copytrade) and `get_alphanume.py` (not EODHD). Any new EODHD fetcher
+  must use `eodhd_share.get()`, `fetch_daily()`/`fetch_intraday()` or
+  the `Database` class, not `requests` directly.
+
 ---
 
 ## v2.0 deferred features

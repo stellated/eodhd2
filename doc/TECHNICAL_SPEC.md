@@ -804,6 +804,19 @@ db (`~/data/qgmi_holdout.db`, hold-out material):
 See `doc/QGMI_HOLDOUT.md` and `doc/DESIGN_DECISIONS.md`, "qgmi's hold-out
 extract".
 
+## src/eodhd_share.py: sharing the EODHD key with copytrade (added 2026-12-09)
+
+`get(url, **kwargs)` is `requests.get()`, but for eodhd.com it first obeys
+copytrade's contract (`onedrive:.../mars/copytrade/eodhd_usage.json`):
+waits out copytrade's fetch windows (and the 15 minutes before each),
+raises `ReserveReached` (a `BaseException`) before the day's calls left
+fall below copytrade's reserve (checked through `/api/user` every
+`CHECK_EVERY` = 200 calls), and paces itself below 1,200 minus
+copytrade's per-minute cap. Defaults apply when the file is missing or
+more than 2 days old. `eodhd_io._fetch_with_retry()` and every script's
+EODHD fetcher go through it. See `doc/DESIGN_DECISIONS.md`, "Sharing the
+EODHD key with copytrade".
+
 ## Dependencies
 
 ```

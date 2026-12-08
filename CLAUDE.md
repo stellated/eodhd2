@@ -33,6 +33,11 @@ remove entries there as they're fixed.
   runs the optionable capture until that's handed to copytrade too, so don't remove it.
 - macOS tools: bash 3.2, BSD userland (no `sha1sum`: use `shasum`; no `sed -i` without
   `''`). `ops/lib_rclone_sync.sh` is tested here; the other `ops/` scripts are mars-only.
+- **EODHD key shared with copytrade** (live trading, since 2026-12-08): every eodhd2 call
+  to eodhd.com goes through `src/eodhd_share.py` (`eodhd_share.get()`, or `eodhd_io`'s
+  fetchers), which obeys the usage file copytrade publishes: its reserve, windows and
+  per-minute cap. Never call EODHD with `requests` directly. A run that stops with
+  `ReserveReached` resumes after 00:00 UTC. See DESIGN_DECISIONS, "Sharing the EODHD key".
 - Python venv at `.venv/`; dependencies in `requirements.txt` (pip, no version pins).
 - Runtime config comes from a `.env` file (not committed) with: `EODHD_API_TOKEN`,
   `imap_server`, `imap_username`, `imap_password`, `DATA_DIR`, `system`.
