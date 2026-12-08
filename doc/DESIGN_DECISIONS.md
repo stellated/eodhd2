@@ -2226,6 +2226,8 @@ and deleted locally; the Mac copies it out of its OneDrive folder into the
 repo's `data/` before opening it. Proposals still arrive by git: pull the
 analysis repo on mars and read it. The plan and steps are in
 `~/repos/analysis/analysis-common/project/move-to-mac.md`.
+(Superseded 2026-12-08 for the wrangler: eodhd2 now runs on venus, see
+"eodhd2 moves to venus". Extracts still go through OneDrive.)
 
 ### Extracts are built from a named, kept snapshot (2026-11-19)
 **Problem:** the sda project asked which copy of `sda.db` its 2026-10-30
@@ -2716,6 +2718,55 @@ used by every project's extracts and stay.
 the IG split planned in `doc/MIGRATION_TO_VENUS.md` isn't needed. The IG
 job (mars) and alias research (by hand) are `refdata.db`'s two writers,
 never at once, both through `safe_push()`.
+
+---
+
+### eodhd2 moves to venus (2026-12-08)
+**Why:** mars (961 MB RAM, one CPU) couldn't run extract builds, bulk
+fetches and Claude sessions side by side (see "Analysis runs on the
+Mac"). The plan is `doc/MIGRATION_TO_VENUS.md`.
+
+**Where things run now:**
+- **venus** (Mac, account `eodhd`): this repo, the work dbs in `~/data`
+  (mode 700, so hold-out material stays out of the analysis account's
+  reach), extract builds, bulk fetches, alias research. Nothing
+  scheduled: a missed run here can always be caught up.
+- **mars, copytrade:** the IG job (`copytrade-ig-margins.timer`, from
+  2026-12-07; see `doc/HANDOVER_IG_TO_COPYTRADE.md`), including the
+  Saturday `refdata.db` snapshot.
+- **mars, eodhd2's old checkout:** the optionable capture, the
+  disk-space alert and the failure alerts, until the optionable job is
+  handed to copytrade as well. The checkout stays until then.
+
+**Checks before calling it done:**
+- **rclone** with venus's own OneDrive login (not mars's `rclone.conf`).
+  A test pull of `refdata.db` passed `quick_check`.
+- **`ops/lib_rclone_sync.sh` on macOS** (bash 3.2, BSD tools): it uses
+  nothing GNU-only. Against a local fake remote: first-ever run, good
+  pull, good push, junk remote, junk local, remote moved since pull,
+  leftover recovered, leftover without a ModTime record, and the
+  snapshot prune (28-day boundary kept, `*.keep.db` and odd names left
+  alone) all behaved as on mars. The other `ops/` scripts are
+  systemd/GNU and stay mars-only.
+- **Data:** mars's `~/data` (20 files, 4.97 GB, not `optionable*` or
+  `alerts/`) copied with `rsync -c`. sha1 matches on both ends, and
+  every db passes `quick_check`. `rsync -a` carried mars's 775/664
+  modes over, so permissions were re-tightened afterwards: do the same
+  after any copy into `~/data`. There was no
+  `jml_jump_verdicts_holdout.csv` to copy (jml's hold-out isn't scanned
+  yet).
+- **Dry run:** `build_qgmi_extract.py` on venus, from the copied
+  `alphanume.db`/`universe.db` and the pulled `refdata.db`, reproduced
+  the delivered `qgmi_insample_2026-10-29.db` table for table. The only
+  difference is the newer `extract_info` source keys. 11 minutes, 250 MB.
+
+**Open:**
+- **GitLab:** the analysis repos (`gitlab.com:ian_mac/<repo>`) can't be
+  cloned on venus yet, because this account's key isn't on GitLab.
+  Until it is, proposals are read and replies committed through mars's
+  clones.
+- **mars's `~/data` copies** are left in place for now. Ian decides when
+  to free them.
 
 ---
 

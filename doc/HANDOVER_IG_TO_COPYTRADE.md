@@ -1,8 +1,12 @@
 # Handover: the daily IG margins job, eodhd2 → copytrade
 
 For copytrade's Claude session. Written by eodhd2 on 2026-12-07, at
-Ian's request. Status: **not started.** eodhd2 runs the job until the
-switch (step 5).
+Ian's request. Status: **switched 2026-12-07.** `copytrade-ig-margins.timer`
+runs on mars and `eodhd-ig-margins.timer` is removed. eodhd2 checked the
+first run (2026-12-07 21:04 EST): 8,155 rows for download 2026-12-07,
+pushed through `safe_push`, `refdata.db` passes `quick_check`, and the
+raw file is archived. Still to check: the first Saturday snapshot
+(`mars/refdata.2026-12-12.db`). Step 7 is done in eodhd2's docs.
 
 ## What the job is
 

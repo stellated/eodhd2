@@ -1,7 +1,11 @@
 # Plan: moving eodhd2 from mars to venus
 
-Status: planned, not started. Ian will do it when he has time. Nothing
-here is scheduled.
+Status: **done 2026-12-08.** eodhd2 runs on venus (account `eodhd`).
+The checks and what's still open are in `doc/DESIGN_DECISIONS.md`, "eodhd2
+moves to venus". Still open: the optionable job's handover to copytrade,
+which runs from mars's eodhd2 checkout until then; GitLab access for the
+analysis repos; freeing mars's `~/data` copies. The rest of this file is
+the plan as written.
 
 **2026-12-07: much smaller now.** The tips pipeline is retired (the sda
 project was discontinued): no Saturday run, no tip emails, prices or

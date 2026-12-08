@@ -16,6 +16,14 @@ newsletter into the same database.
 The human (Ian, developer, Melbourne Australia) uses this for backtesting tips
 from a stock tipping newsletter against actual EODHD price data.
 
+**Where it runs (2026-12-08):** venus (Mac), account `eodhd`, work dbs in
+`~/data`, nothing scheduled: extract builds, bulk fetches and alias
+research, by hand. The scheduled capture jobs are on mars: the IG job is
+copytrade's (`copytrade-ig-margins.timer`, from 2026-12-07); the
+optionable capture still runs from mars's eodhd2 checkout until it's
+handed over too. The tips pipeline is retired (2026-12-07). See
+`doc/DESIGN_DECISIONS.md`, "eodhd2 moves to venus".
+
 ---
 
 ## File structure
@@ -633,7 +641,7 @@ the full rationale, including why this uses a calendar-day cutoff rather than
 checking actual row coverage in the price table.
 
 ### Weekly db snapshots and the disk-space alert (added 2026-10-11)
-On Saturdays, `run_ig_margins.sh` takes a dated snapshot of the db
+On Saturdays, `run_ig_margins.sh` (copytrade's copy since 2026-12-07) takes a dated snapshot of the db
 directly on the remote (server-side `rclone copyto`, e.g. `refdata.db` →
 `refdata.2026-12-12.db`), whether or not that day's IG file was new, and
 prunes snapshots older than `SNAPSHOT_RETENTION_DAYS` (default 28).
@@ -642,7 +650,7 @@ the Saturday tips run called it. See
 `doc/DESIGN_DECISIONS.md` ("Weekly db snapshots + retention") for the exact
 matching/pruning rules and why this is safe to automate.
 
-Disk-space monitoring is a separate concern, on its own hourly systemd timer
+Disk-space monitoring (of mars) is a separate concern, on its own hourly systemd timer
 (`eodhd-disk-space-alert.timer` → `ops/check_disk_space.sh`), not tied to
 this script's schedule — see `doc/DESIGN_DECISIONS.md` ("disk-space alert").
 It alerts via `~/repos/alerts`' existing email/SMS notifier when free space
@@ -675,6 +683,16 @@ for the full batching/state-advance design and why the ticker-alias
 research this surfaces stays a manual step.
 
 ## scripts/get_ig_margins.py — daily IG tiered-margin load (added 2026-10-12)
+
+**Run by copytrade since 2026-12-07**, from its own copy of this script
+and wrapper (`copytrade-ig-margins.timer` on mars; first run 2026-12-07
+21:04 EST, checked). eodhd2's copy and `eodhd-ig-margins.*` templates are
+kept for reference but no longer scheduled. The interface is unchanged
+and any change to it is agreed between the two projects: the path
+`mars/refdata.db`, `ig_margins`' schema, `ig_margins_resolved`, the
+`tiered/` archive and the weekly snapshots. See
+`doc/HANDOVER_IG_TO_COPYTRADE.md`. What follows describes the job as
+written here.
 
 Downloads IG's tiered-margin spreadsheet and loads a cleaned, AU/US-only
 subset into `refdata.db`'s `ig_margins` table (PK `(code, download_date)` --
@@ -728,6 +746,11 @@ of both markets in Alphanume's shape: `capture_date, market, ticker,
 code, has_weeklies, avg_days_between`). The eligibility rules and their
 match to Alphanume are in `doc/DESIGN_DECISIONS.md`, "Optionable stocks,
 captured daily".
+
+Runs on mars, from mars's eodhd2 checkout (`/home/ian/repos/eodhd2`), not
+venus: it's due to move to copytrade like the IG job (its own handover
+note when Ian schedules it). Extract builders on venus read its OneDrive
+copy, `mars/optionable.db`.
 
 ## scripts/build_qgmi_otreplica.py — weeklys replica for qgmi's in-sample months (added 2026-11-29)
 

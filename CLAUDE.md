@@ -26,6 +26,13 @@ remove entries there as they're fixed.
 
 ## Environment
 
+- **Host: venus** (Mac, M2), account `eodhd`, repo at `/Users/eodhd/Repos/eodhd2`, work
+  dbs in `~/data` (mode 700: holds hold-out material). Moved from mars 2026-12-08 (see
+  `doc/DESIGN_DECISIONS.md`, "eodhd2 moves to venus"). Nothing of eodhd2's is scheduled
+  here. On mars (`ssh mars`): copytrade runs the IG job, and mars's eodhd2 checkout still
+  runs the optionable capture until that's handed to copytrade too, so don't remove it.
+- macOS tools: bash 3.2, BSD userland (no `sha1sum`: use `shasum`; no `sed -i` without
+  `''`). `ops/lib_rclone_sync.sh` is tested here; the other `ops/` scripts are mars-only.
 - Python venv at `.venv/`; dependencies in `requirements.txt` (pip, no version pins).
 - Runtime config comes from a `.env` file (not committed) with: `EODHD_API_TOKEN`,
   `imap_server`, `imap_username`, `imap_password`, `DATA_DIR`, `system`.
@@ -58,6 +65,9 @@ Commit directly to `main` — no branch/PR process for this repo.
 The analysis repos (`~/repos/analysis/<repo>`) ask for data in
 `proposals/eodhd2-<topic>.md`; the template and conventions are in
 `~/repos/analysis/analysis-common/project/eodhd2-requests.md`.
+(They're on GitLab, `git@gitlab.com:ian_mac/<repo>.git`. As of 2026-12-08 this venus
+account has no GitLab key, so they aren't cloned here yet; until then, read and reply
+through mars's clones, `ssh mars`, `~/repos/analysis/<repo>`.)
 
 **Standing authority.** For routine data-request work, act without asking
 and report once at the end:
