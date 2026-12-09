@@ -81,7 +81,7 @@ For all but BBBY, the daily bars here match the extract orb selected on
 
 **BBBY doesn't.** In the qgmi in-sample extract, plain BBBY in 2020-21 is
 the later holder of the symbol. EDGAR shows that company as Overstock.com
-(later Beyond, Inc.): about $58 against Bed Bath & Beyond's $9-$20. So
+(later Beyond, Inc.): a close of 58.38 on 2020-11-02 against Bed Bath & Beyond's 20.20. So
 orb's 12 BBBY rows (`reuse_flags`) were ranked or matched on another
 company's prices. The bars delivered here are Bed Bath & Beyond's: the
 stock that traded as BBBY then. Whether to keep, drop or re-select those
