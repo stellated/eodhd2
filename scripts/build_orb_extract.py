@@ -380,14 +380,17 @@ def step_build(args) -> None:
     out.execute("INSERT INTO intraday_5m SELECT i.* FROM src.intraday_5m i JOIN want w "
                 "ON i.code = w.code AND i.local_date = w.d")
     out.execute("INSERT INTO daily SELECT * FROM src.daily WHERE date <= ?", (CUTOFF,))
-    for t in ("fetch_status", "earnings_8k", "periodic_reports"):
-        out.execute(f"INSERT INTO {t} SELECT * FROM src.{t}")
+    out.execute("INSERT INTO fetch_status SELECT * FROM src.fetch_status")
+    # a filing accepted on CUTOFF's evening carries EDGAR's next-day filing_date;
+    # its first session is in the hold-out, so it's left out
+    for t in ("earnings_8k", "periodic_reports"):
+        out.execute(f"INSERT INTO {t} SELECT * FROM src.{t} WHERE filing_date <= ?", (CUTOFF,))
     for t, cik, entity, former in src.execute(
             "SELECT ticker, cik, entity, former_names FROM edgar_company"):
         out.execute("INSERT INTO edgar_company VALUES (?,?,?,?,?)", (
             t, cik, N.name_at_cutoff(entity, former) if entity else None,
-            src.execute("SELECT COUNT(*) FROM earnings_8k WHERE ticker = ?", (t,)).fetchone()[0],
-            src.execute("SELECT COUNT(*) FROM periodic_reports WHERE ticker = ?", (t,)
+            out.execute("SELECT COUNT(*) FROM earnings_8k WHERE ticker = ?", (t,)).fetchone()[0],
+            out.execute("SELECT COUNT(*) FROM periodic_reports WHERE ticker = ?", (t,)
                         ).fetchone()[0]))
     out.executemany("INSERT INTO symbol_override VALUES (?,?,?,?)",
                     [(c, s, f"sessions to {last}", "EODHD keeps this company's series for the "
