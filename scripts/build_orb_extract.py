@@ -88,7 +88,19 @@ SYMBOL_OVERRIDE = {
                 True),
     "HFC.US": ("DINO.US", CUTOFF, "HollyFrontier, now HF Sinclair (DINO); EODHD's HFC has no "
                                   "5m for the period", True),
+    # renamed inside an in-force month: the plain symbol's 5m stops or has holes
+    "VIAC.US": ("PARA_old2.US", CUTOFF, "ViacomCBS, renamed Paramount Global (PARA) 2022-02-16; "
+                                        "EODHD's VIAC has 5m only from 2022-01-19, and its "
+                                        "PARA is now another company", True),
+    "ANTM.US": ("ELV.US", CUTOFF, "Anthem, renamed Elevance Health (ELV) 2022-06-28; EODHD's "
+                                  "ANTM 5m starts 2022-05-31 and stops at the rename", True),
+    "GPS.US": ("GAP.US", CUTOFF, "Gap Inc, ticker changed to GAP 2024-08-22; EODHD's GPS 5m "
+                                 "stops there and GAP's starts there (5m before it is GPS's)",
+               True),
 }
+# 5m sessions before this date stay under the plain symbol (the successor's 5m
+# starts at the change); daily is the override's throughout.
+OVERRIDE_5M_FROM = {"GPS.US": "2024-08-22"}
 # EDGAR's ticker search no longer lists these, or lists another company
 # (added after the earnings step's first run; each checked against the
 # company's own filing index).
@@ -238,7 +250,11 @@ def step_bars(args) -> None:
         for code in sorted(need5):
             jobs.append((code, "1d", lookback_start(first[code], LOOKBACK_DAILY), CUTOFF, None))
             for ch in chunks(list(need5[code])):
-                jobs.append((code, "5m", ch[0], ch[-1], set(ch)))
+                cut = OVERRIDE_5M_FROM.get(code)
+                for part in ([d for d in ch if d < cut], [d for d in ch if d >= cut]) if cut \
+                        else (ch,):
+                    if part:
+                        jobs.append((code, "5m", part[0], part[-1], set(part)))
         log.info("%d codes, %d requests (%d 5m)", len(need5), len(jobs),
                  sum(j[1] == "5m" for j in jobs))
         for k, (code, interval, start, end, keep) in enumerate(jobs, 1):
@@ -249,6 +265,8 @@ def step_bars(args) -> None:
                 continue
             symbol = symbol_for(code, end if interval == "5m" else
                                 max(s for s in need5[code]))
+            if interval == "5m" and start < OVERRIDE_5M_FROM.get(code, start):
+                symbol = code
             try:
                 if interval == "1d":
                     pdf = _fetch_daily_resolved(db, symbol, token, date.fromisoformat(start),
@@ -393,8 +411,9 @@ def step_build(args) -> None:
             out.execute("SELECT COUNT(*) FROM periodic_reports WHERE ticker = ?", (t,)
                         ).fetchone()[0]))
     out.executemany("INSERT INTO symbol_override VALUES (?,?,?,?)",
-                    [(c, s, f"sessions to {last}", "EODHD keeps this company's series for the "
-                      "period under this symbol")
+                    [(c, s, (f"5m from {OVERRIDE_5M_FROM[c]}, daily throughout"
+                              if c in OVERRIDE_5M_FROM else f"sessions to {last}"),
+                      "EODHD keeps this company's series for the period under this symbol")
                      for c, (s, last, *_) in SYMBOL_OVERRIDE.items()])
 
     lo = min(min(v) for v in need5.values())
