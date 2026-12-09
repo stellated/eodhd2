@@ -804,6 +804,18 @@ db (`~/data/qgmi_holdout.db`, hold-out material):
 See `doc/QGMI_HOLDOUT.md` and `doc/DESIGN_DECISIONS.md`, "qgmi's hold-out
 extract".
 
+## scripts/build_orb_extract.py: orb's 5m extract (added 2026-12-09)
+
+5m and daily bars for orb's ticker lists (qgmi's ranks 1-40 and two
+matched baskets, 48 rebalances 2020-11..2024-10), following ndm's
+extract (`build_ndm_extract.py`, whose EDGAR code it reuses). Steps
+`setup`, `bars`, `earnings`, `build`, into a work db (`~/data/orb.db`).
+5m requests cover each code's needed sessions in spans under 600 days,
+keeping only the needed sessions. `SYMBOL_OVERRIDE` fetches renamed or
+reused symbols under the symbol EODHD keeps the period under. The checks
+are 5m against daily, daily against the qgmi extract orb selected on, and
+coverage. See `doc/ORB_EXTRACT.md`.
+
 ## src/eodhd_share.py: sharing the EODHD key with copytrade (added 2026-12-09)
 
 `get(url, **kwargs)` is `requests.get()`, but for eodhd.com it first obeys

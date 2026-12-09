@@ -2811,6 +2811,33 @@ the scripts' own fetchers (`build_qgmi_reuse`/`_holdout`/`_otreplica`,
   must use `eodhd_share.get()`, `fetch_daily()`/`fetch_intraday()` or
   the `Database` class, not `requests` directly.
 
+### orb's 5m extract: renames found by empty 5m responses (2026-12-09)
+**Request (orb, `proposals/eodhd2-orb-5m.md`):** 5m bars for qgmi's ranks
+1-40 and two matched baskets that orb chose from qgmi's in-sample
+extract. Delivered as `orb_5m_2026-12-09.db` (`doc/ORB_EXTRACT.md`).
+
+**Found:**
+- **Renames show up in 5m first.** EODHD moves a renamed company's 5m
+  history to the new symbol, but often keeps daily bars under the old
+  one. So the plain symbol's daily bars matched orb's selection data
+  while its 5m came back empty or patchy: SQ (XYZ), HFC (DINO), FISV
+  (FISV_old), VIAC (PARA_old2), ANTM (ELV), GPS (GAP from the change).
+  Each override was checked against the extract's daily closes. A
+  future 5m fetch should treat an empty 5m response for a stock with
+  daily bars as a rename to research.
+- **A reused symbol in qgmi's selection data:** plain BBBY in 2020-21 is
+  Overstock's series (EDGAR's CIK 1130713 later took the Bed Bath &
+  Beyond name). qgmi's frozen in-sample ranking and orb's lists ranked
+  it as BBBY. The bars delivered are Bed Bath & Beyond's (BBBY_old), and
+  the 12 rows are flagged for orb to decide.
+- **EDGAR by-name matching picks the wrong company** when the first word
+  is shared (ABC to Ameris Bancorp, BK to BankUnited, COUP to Coupang),
+  and ticker search can return a later holding company with no filings
+  in the period (BLK, QDEL, XOM). Check that each mapped company filed
+  periodic reports while the stock was in use.
+- **EODHD rescaled ENVX's unadjusted daily prices** by 1.25 after
+  2026-10-29. `ac` and the 5m bars are unchanged.
+
 ---
 
 ## v2.0 deferred features
