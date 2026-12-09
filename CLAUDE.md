@@ -83,6 +83,9 @@ and report once at the end:
   mine has just replaced (an older extract, doc or snapshot of my own);
 - ticker-alias research, applied to `refdata.db` through `pull_db`/`safe_push`
   outside the timers' windows, verified with `rclone cat | cmp`.
+- IG epic mappings (`ig_epic_map`, source `eodhd2`) written to copytrade's
+  `mars/ig_markets.db` the same way, outside copytrade's fetch windows
+  (Ian, 2026-12-10).
 
 **Still ask Ian first:**
 - anything that changes method or science: a new or changed rule, a
