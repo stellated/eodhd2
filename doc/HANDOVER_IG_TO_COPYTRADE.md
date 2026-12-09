@@ -145,4 +145,4 @@ lists the data's known gaps and oddities.
 The optionable capture (`get_optionable.py`, `run_optionable.sh`) is the
 other capture job due to move. It has its own db (`~/data/optionable.db`,
 copied to OneDrive after each run) and no shared file, so it's simpler.
-It will get its own note when Ian schedules it.
+Its note is `doc/HANDOVER_OPTIONABLE_TO_COPYTRADE.md` (2026-12-09).

@@ -748,8 +748,8 @@ match to Alphanume are in `doc/DESIGN_DECISIONS.md`, "Optionable stocks,
 captured daily".
 
 Runs on mars, from mars's eodhd2 checkout (`/home/ian/repos/eodhd2`), not
-venus: it's due to move to copytrade like the IG job (its own handover
-note when Ian schedules it). Extract builders on venus read its OneDrive
+venus: it's due to move to copytrade like the IG job (`doc/HANDOVER_OPTIONABLE_TO_COPYTRADE.md`,
+switch planned by 2026-12-18). Extract builders on venus read its OneDrive
 copy, `mars/optionable.db`.
 
 ## scripts/build_qgmi_otreplica.py — weeklys replica for qgmi's in-sample months (added 2026-11-29)
