@@ -2879,8 +2879,26 @@ locally 14 days. No db yet: parsing waits until there's a use.
 **Not decided:** whether short CFD availability and borrow at IBKR follow
 the shortstock file exactly. IBKR's share CFD pages say short CFDs carry a
 borrow charge set per stock from market borrow rates; check before relying
-on it. IBKR's CFD product list is a web page, not a file, and isn't
-captured.
+on it.
+
+**IBKR's CFD list, weekly (Ian, 2026-12-28).** IBKR's CFD product page is
+built by JavaScript from `POST /webrest/search/products-by-filters` on
+`www.interactivebrokers.com.au` (JSON body: `domain` "au", `productType`
+["CFD"], pages of 500; `domain` "com" returns other products). It gives every
+CFD IBKR Australia offers: symbol, description, conid, underConid, currency,
+`exchangeId` (US share CFDs are `IBUSCFD`). No field says whether a CFD is
+open to new positions.
+- `scripts/get_ibkr_cfd_list.py`, run by the same wrapper on Mondays (New
+  York), or whenever none was taken in the last 7 days, into the day's
+  folder as `cfd_list_au.json.gz`. It refuses a list with fewer than 8,000
+  records or 4,000 US share CFDs, or a repeated conid.
+- The first copy, taken by hand, is
+  `onedrive:.../mars/ibkr_cfd/cfd_au_2026-12-28.json.gz`: 9,577 CFDs, 4,649
+  US share CFDs. Every current S&P 500 member (502 lines) and Nasdaq-100
+  member (101, Wikipedia's list of 2026-12-21) had one, matched by ticker and
+  checked by name.
+- **No history:** the Wayback Machine holds only scattered pages of IBKR's
+  old CFD listing (at most 8 of about 70 pages of one 2024 snapshot).
 
 ---
 

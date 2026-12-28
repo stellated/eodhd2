@@ -824,7 +824,9 @@ shortstock FTP (shares available to borrow, borrow fee and rebate rates)
 and IBKR Australia's stock margin file, checks each against IBKR's `.md5`
 and its own `#EOF` row count, and keeps them gzipped in
 `~/data/ibkr_shortstock/<date>/` with a `manifest.tsv`, copied to
-`onedrive:.../mars/ibkr_shortstock/`. No parsing yet. See
+`onedrive:.../mars/ibkr_shortstock/`. Weekly (Mondays, or when none was taken
+in the last 7 days) it also saves IBKR Australia's full CFD list
+(`scripts/get_ibkr_cfd_list.py`, `cfd_list_au.json.gz`). No parsing yet. See
 `doc/DESIGN_DECISIONS.md`, "IBKR shortstock files, captured daily".
 
 ## src/eodhd_share.py: sharing the EODHD key with copytrade (added 2026-12-09)

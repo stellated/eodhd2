@@ -19,6 +19,12 @@
 # fatal: the next run uploads again. Any file that fails its checks fails the
 # run (after the others are kept and uploaded), so the alert fires.
 #
+# Weekly (Mondays, or whenever none was taken in the last 7 days), also IBKR
+# Australia's full CFD list, from the feed behind IBKR's product search page
+# (scripts/get_ibkr_cfd_list.py), as cfd_list_au.json.gz in the same folder.
+# Its manifest row gives the gzipped file's bytes, the md5 of the JSON, the
+# capture time (New York) and the record count.
+#
 # Rerunning on the same New York date keeps files already captured that day.
 set -euo pipefail
 
@@ -109,6 +115,25 @@ for name in ${countries} ${MARGIN_FILES}; do
     printf '%s\t%s\t%s\t%s\n' "${name}" "${bytes}" "${want}" "${info}" >> "${manifest}"
     log "${name}: ${rows} rows, BOF ${info%%$'\t'*}"
 done
+
+# Weekly: IBKR Australia's full CFD list (scripts/get_ibkr_cfd_list.py), on
+# Mondays (New York), or on any day if none was taken in the last 7 days.
+CFD_FILE="cfd_list_au.json.gz"
+if [ "$(TZ=America/New_York date +%u)" = 1 ] \
+        || [ -z "$(find "${RAW_DIR}" -name "${CFD_FILE}" -mtime -7 2>/dev/null)" ]; then
+    if [ -f "${OUT}/${CFD_FILE}" ]; then
+        log "${CFD_FILE}: already captured today"
+    elif info="$(python3 "${REPO_DIR}/scripts/get_ibkr_cfd_list.py" "${OUT}/${CFD_FILE}" 2>&1)"; then
+        bytes="$(wc -c < "${OUT}/${CFD_FILE}" | tr -d ' ')"
+        sum="$(gzip -dc "${OUT}/${CFD_FILE}" | md5_of)"
+        printf '%s\t%s\t%s\t%s\t%s\n' "${CFD_FILE}" "${bytes}" "${sum}" \
+            "$(TZ=America/New_York date '+%Y.%m.%d|%H:%M:%S')" "${info%% CFDs*}" >> "${manifest}"
+        log "${CFD_FILE}: ${info}"
+    else
+        log "ERROR: CFD list not kept: ${info}" >&2
+        failed=1
+    fi
+fi
 
 if rclone copy "${RAW_DIR}" "${RAW_REMOTE}" \
         && rclone move "${RAW_DIR}" "${RAW_REMOTE}" --min-age 14d; then
