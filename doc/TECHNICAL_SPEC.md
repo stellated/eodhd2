@@ -816,6 +816,17 @@ reused symbols under the symbol EODHD keeps the period under. The checks
 are 5m against daily, daily against the qgmi extract orb selected on, and
 coverage. See `doc/ORB_EXTRACT.md`.
 
+## ops/run_ibkr_shortstock.sh: daily IBKR shortstock capture (added 2026-12-28)
+
+Every day at 09:00 New York (`eodhd-ibkr-shortstock.timer`, on mars, from
+mars's eodhd2 checkout): downloads every `<country>.txt` from IBKR's public
+shortstock FTP (shares available to borrow, borrow fee and rebate rates)
+and IBKR Australia's stock margin file, checks each against IBKR's `.md5`
+and its own `#EOF` row count, and keeps them gzipped in
+`~/data/ibkr_shortstock/<date>/` with a `manifest.tsv`, copied to
+`onedrive:.../mars/ibkr_shortstock/`. No parsing yet. See
+`doc/DESIGN_DECISIONS.md`, "IBKR shortstock files, captured daily".
+
 ## src/eodhd_share.py: sharing the EODHD key with copytrade (added 2026-12-09)
 
 `get(url, **kwargs)` is `requests.get()`, but for eodhd.com it first obeys

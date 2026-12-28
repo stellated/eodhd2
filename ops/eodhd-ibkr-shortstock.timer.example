@@ -1,0 +1,18 @@
+# Copy to ops/eodhd-ibkr-shortstock.timer (drop the .example), then symlink
+# into /etc/systemd/system/ and `systemctl enable --now`.
+
+[Unit]
+Description=Run eodhd-ibkr-shortstock daily
+
+[Timer]
+# IBKR keeps no past versions, so a day missed is lost. Every day, weekends
+# included (IBKR refreshes the files then too). 09:00 New York: the borrow
+# availability and rates a trader sees before the US open (qgmi trades at
+# the open); IBKR Australia's margin file is built about 22:00 the evening
+# before. Clear of copytrade's 18:00-21:30 jobs.
+OnCalendar=*-*-* 09:00:00 America/New_York
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

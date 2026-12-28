@@ -2838,6 +2838,50 @@ extract. Delivered as `orb_5m_2026-12-09.db` (`doc/ORB_EXTRACT.md`).
 - **EODHD rescaled ENVX's unadjusted daily prices** by 1.25 after
   2026-10-29. `ac` and the 5m bars are unchanged.
 
+### IBKR shortstock files, captured daily (2026-12-28)
+**Why (Ian):** he may later trade CFDs and short with IBKR instead of IG.
+IBKR publishes, per country, each stock's shares available to borrow and
+its borrow fee and rebate rates, plus each IBKR entity's stock margin
+requirements, on a public FTP server (`ftp2.interactivebrokers.com`, user
+`shortstock`, no password). Like IG, IBKR keeps no past versions, so
+point-in-time history for testing an IBKR version of a strategy exists only
+if it's captured now.
+
+**Decision (Ian):** a daily capture, run from mars's eodhd2 checkout
+(`ops/run_ibkr_shortstock.sh`, `eodhd-ibkr-shortstock.timer`, 09:00 New
+York every day, with the usual failure alert), keeping:
+- every `<country>.txt` shortstock file (18 on 2026-12-28; new ones are
+  picked up from the listing), about 1 MB a day gzipped;
+- IBKR Australia's margin file (`stockmargin_final_dtls.IB-AU.dat`, every
+  market IBKR Australia's clients can trade, about 2.5 MB gzipped). The
+  other seven entities' margin files (about 20 MB a day together) are left
+  out.
+
+**Raw first, parse later,** as for the alphanume trial: files are kept
+unchanged and gzipped in `~/data/ibkr_shortstock/<New York date>/` with a
+`manifest.tsv`, copied to `onedrive:.../mars/ibkr_shortstock/` and kept
+locally 14 days. No db yet: parsing waits until there's a use.
+
+**Format and checks (found 2026-12-28):**
+- Pipe-separated, CRLF, a `#BOF|<date>|<time>` line (New York time) and a
+  `#SYM|...` header, then data rows, then `#EOF|<rows>`. Shortstock
+  columns: `SYM, CUR, NAME, CON` (IBKR's contract ID), `ISIN, REBATERATE,
+  FEERATE, AVAILABLE, FIGI`. Some ISINs are masked (`XXXXXXX...`).
+- IBKR's `<file>.md5` is the md5 of the file with LF endings; a binary
+  download has CRLF. The capture compares after stripping CRs.
+- A file is kept only if its md5 matches and its `#EOF` count equals its
+  data rows; a mismatch is retried once (a file regenerated mid-download).
+  `usa.txt` must have at least 5,000 rows (19,892 on 2026-12-28).
+  `singapore.txt` is legitimately empty.
+- Any file failing its checks fails the run after the others are kept, so
+  the alert fires.
+
+**Not decided:** whether short CFD availability and borrow at IBKR follow
+the shortstock file exactly. IBKR's share CFD pages say short CFDs carry a
+borrow charge set per stock from market borrow rates; check before relying
+on it. IBKR's CFD product list is a web page, not a file, and isn't
+captured.
+
 ---
 
 ## v2.0 deferred features

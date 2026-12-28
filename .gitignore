@@ -44,3 +44,6 @@ ops/eodhd-optionable.timer
 
 # Local data (mode 700): private, never committed.
 /data/
+# IBKR shortstock capture: host-specific paths (copy from the .example)
+ops/eodhd-ibkr-shortstock.service
+ops/eodhd-ibkr-shortstock.timer
