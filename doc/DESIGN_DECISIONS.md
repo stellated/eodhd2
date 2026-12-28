@@ -2900,6 +2900,29 @@ open to new positions.
 - **No history:** the Wayback Machine holds only scattered pages of IBKR's
   old CFD listing (at most 8 of about 70 pages of one 2024 snapshot).
 
+### Index membership from Wikipedia, for sf1 (2026-12-28)
+**Why:** sf1 (a new analysis project) wants S&P 500 and Nasdaq-100 membership
+history as its list of stocks IBKR (and IG) cover. EODHD sells historical
+components, but our plan is refused them (HTTP 403 on `GSPC.INDX`
+fundamentals and on the S&P Global add-on). Ian: rebuild from Wikipedia for
+now.
+
+**Decision:** `scripts/build_index_membership.py` replays Wikipedia's dated
+change tables backwards from today's lists, matching members by article
+(redirects resolved), then by ticker, then by a short hand-checked rename
+list. Every page's revision id is recorded, so a build can be repeated
+exactly.
+- **Checked against old revisions of Wikipedia's S&P 500 list:** within one
+  company from 2011 on, once renames are allowed for. 2010 is off by about
+  13 and earlier years by more, because the change table is sparse before
+  2007. So the S&P 500 is called reliable from 2011-01-01.
+- **The Nasdaq-100 can't be checked that way** (Wikipedia never kept a past
+  member list); its table starts in 2007 and its counts are consistent.
+- **Spans carry today's ticker, not the ticker at the time.** Mapping to the
+  EODHD code in force at each date is left to sf1's extract.
+
+See `doc/INDEX_MEMBERSHIP.md`.
+
 ---
 
 ## v2.0 deferred features

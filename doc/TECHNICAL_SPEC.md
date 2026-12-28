@@ -829,6 +829,16 @@ in the last 7 days) it also saves IBKR Australia's full CFD list
 (`scripts/get_ibkr_cfd_list.py`, `cfd_list_au.json.gz`). No parsing yet. See
 `doc/DESIGN_DECISIONS.md`, "IBKR shortstock files, captured daily".
 
+## scripts/build_index_membership.py: S&P 500 and Nasdaq-100 history (added 2026-12-28)
+
+Point-in-time index membership for sf1, from Wikipedia: today's member lists
+replayed backwards through the dated change tables, members matched by
+Wikipedia article so renames are followed. Steps `fetch` (pages and their
+revision ids, redirects resolved, into `~/data/index_membership.db`) and
+`build` (`spans`, `events`, `problems`, `counts`, `snapshot_check`,
+`coverage`). S&P 500 reliable from 2011, checked against old revisions of the
+list page; Nasdaq-100 from 2007, unchecked. See `doc/INDEX_MEMBERSHIP.md`.
+
 ## src/eodhd_share.py: sharing the EODHD key with copytrade (added 2026-12-09)
 
 `get(url, **kwargs)` is `requests.get()`, but for eodhd.com it first obeys
