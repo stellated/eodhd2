@@ -4,8 +4,8 @@ Agreed with copytrade (its `proposals/eodhd2-onedrive-layout.md`, reply of
 2026-12-28). Ian's plan, with who does what and when, is copytrade's
 `proposals/onedrive-cutover-plan.md`; the step numbers below are its steps.
 **Saturday 2027-01-02, 18:15-20:45 New York = Sunday 3 January, 10:15-12:45
-Melbourne.** The layout is `doc/onedrive_root/README.md`; the root name
-`Data/Trading` is Ian's to confirm (plan step 2).
+Melbourne.** The layout is `doc/onedrive_root/README.md`; the root is
+`onedrive:Data/Trading` (Ian, 2026-12-30).
 
 ## Ready before the day
 
