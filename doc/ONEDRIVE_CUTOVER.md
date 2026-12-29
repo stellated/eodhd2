@@ -59,8 +59,8 @@ wait for step 10). On venus, commit and push:
   path, `INDEX_MEMBERSHIP.md`, `daily-update.env.example`;
 - memory files that name `mars/...` paths.
 
-**Mars too, from venus over ssh, while `eodhd-ibkr-shortstock.timer` is still
-stopped:** steps 1-3 of step 9 below. That way, if the second half is lost and
+**Mars too (Ian, 2026-12-30), from venus over ssh, while
+`eodhd-ibkr-shortstock.timer` is still stopped:** steps 1-3 of step 9 below. That way, if the second half is lost and
 Ian only restarts the timers (the plan's fallback), Monday's IBKR run still
 writes to the new path rather than recreating `mars/ibkr_shortstock/` in the
 old root. Step 9 then only checks it.
