@@ -3,8 +3,9 @@
 Agreed with copytrade (its `proposals/eodhd2-onedrive-layout.md`, reply of
 2026-12-28). Ian's plan, with who does what and when, is copytrade's
 `proposals/onedrive-cutover-plan.md`; the step numbers below are its steps.
-**Saturday 2027-01-02, 18:15-20:45 New York = Sunday 3 January, 10:15-12:45
-Melbourne.** The layout is `doc/onedrive_root/README.md`; the root is
+**Revised 2026-12-29: Monday 4 January Melbourne (still Sunday 3 January in
+New York), in two halves: 7:00-8:00 (steps 5-7: timers stopped, eodhd2 moves
+the files) and 13:30-14:30 (steps 8-11: copytrade switches, timers started).** The layout is `doc/onedrive_root/README.md`; the root is
 `onedrive:Data/Trading` (Ian, 2026-12-30).
 
 ## Ready before the day
@@ -30,7 +31,13 @@ Melbourne.** The layout is `doc/onedrive_root/README.md`; the root is
   On OneDrive itself a folder move is a server-side rename (checked in a
   scratch folder: about 10 s a folder, modtimes and hashes kept).
 - Nothing of eodhd2's on venus is scheduled, so there's nothing to pause in
-  step 6: no fetches, builds or alias pushes from venus between steps 5 and 10.
+  step 6: no fetches, builds or alias pushes from venus that morning before
+  the moves are checked.
+- IBKR timing: Sunday's 09:00 New York capture runs at 01:00 Monday
+  Melbourne, before step 5, so it's taken and then moved; no run falls while
+  the timer is stopped, so nothing catches up at step 11. The first run on the
+  new path is Monday 09:00 New York (Tuesday 01:00 Melbourne), with the weekly
+  CFD list.
 
 ## Step 6 (venus), after Ian says mars is stopped
 
@@ -44,14 +51,21 @@ python3 scripts/onedrive_cutover.py notes         # verifies again, then README.
 Report to Ian: verify's before/after file counts and bytes. If verify says
 NOT OK, don't go on: `rollback`, and Ian runs step 11's command (plan step 7).
 
-Then, still on venus, commit and push (so mars pulls it in step 9):
+Then switch eodhd2's side straight away (plan step 6 asks for this; don't
+wait for step 10). On venus, commit and push:
 - `DEFAULT_ROOT = NEW_ROOT` in `src/onedrive_paths.py`;
 - the docs' paths: CLAUDE.md, TECHNICAL_SPEC.md, DESIGN_DECISIONS.md (a dated
   entry; older entries stay as history), the extract docs that give a source
   path, `INDEX_MEMBERSHIP.md`, `daily-update.env.example`;
 - memory files that name `mars/...` paths.
 
-## Step 9 (mars), Ian starts `cd ~/repos/eodhd2 && claude` and says "cutover day"
+**Mars too, from venus over ssh, while `eodhd-ibkr-shortstock.timer` is still
+stopped:** steps 1-3 of step 9 below. That way, if the second half is lost and
+Ian only restarts the timers (the plan's fallback), Monday's IBKR run still
+writes to the new path rather than recreating `mars/ibkr_shortstock/` in the
+old root. Step 9 then only checks it.
+
+## Step 9 (mars): the switch, or a check if step 6 already did it
 
 1. `git pull` (fast-forward; the checkout has no local changes).
 2. `ops/daily-update.env` (gitignored): add `DATA_ROOT=onedrive:Data/Trading`;
@@ -60,18 +74,17 @@ Then, still on venus, commit and push (so mars pulls it in step 9):
    by any timer; kept right). Back up the file first (`cp -p`).
 3. `python3 src/onedrive_paths.py ibkr_shortstock` with the env sourced
    prints `onedrive:Data/Trading/capture/ibkr_shortstock`.
-4. Run `ops/run_ibkr_shortstock.sh` by hand (as `ian`, no sudo). Saturday's
-   files were captured at 09:00, so it says "already captured today" and only
-   uploads. Check `rclone lsf onedrive:Data/Trading/capture/ibkr_shortstock/`
-   lists 2026-12-27 to 2027-01-02 and nothing new appeared under
-   `Data/StockDataAnalytics/mars/`.
+4. Don't run the capture by hand (the revised plan): Monday's scheduled run
+   tests it.
 5. Tell Ian it's done. He restarts `eodhd-ibkr-shortstock.timer` with the
    others (step 11).
 
 ## Step 10 (venus)
 
-`git pull` (nothing else runs here). The first scheduled IBKR run on the new
-path is Sunday 2027-01-03 09:00 New York; check its upload afterwards.
+Nothing to do if step 6 already switched venus. After Tuesday 01:00
+Melbourne, check Monday's IBKR upload: `capture/ibkr_shortstock/2027-01-04/`
+with `manifest.tsv` and `cfd_list_au.json.gz`, and nothing new under
+`Data/StockDataAnalytics/mars/`.
 
 ## After
 
@@ -86,5 +99,5 @@ path is Sunday 2027-01-03 09:00 New York; check its upload afterwards.
 `moves.tsv` back (folders merge into one that exists again, e.g.
 `mars/copytrade/` from the double publishing), and lists files written at the
 new root after the move, which stay there to be placed by hand (e.g. a
-Saturday `refdata.<date>.db` snapshot). Then revert the `DEFAULT_ROOT`
+`refdata.<date>.db` snapshot from step 11's catch-up IG run). Then revert the `DEFAULT_ROOT`
 commit, and on mars remove `DATA_ROOT` and restore the env file's backup.
