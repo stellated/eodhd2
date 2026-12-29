@@ -2,10 +2,12 @@
 through get() here.
 
 copytrade (mars) fetches qgmi's live data on the same key (100,000 calls a
-UTC day, 1,200 requests a minute) and publishes what it needs to
-CONTRACT_REMOTE; the contract is copytrade's doc/EODHD_USAGE.md, "What
+UTC day, 1,200 requests a minute) and publishes what it needs daily to
+eodhd_usage.json on OneDrive; the contract is copytrade's doc/EODHD_USAGE.md, "What
 eodhd2's fetch code does" (Ian, 2026-12-08: an automated channel, so nobody
-has to pass numbers on). Before each call, get():
+has to pass numbers on). The path follows DATA_ROOT (src/onedrive_paths.py);
+under the new layout the old path is read if the new one fails, while
+copytrade publishes to both after the 2027-01-02 move. Before each call, get():
 
 1. reads the contract (once an hour; via rclone). Missing, unreadable or
    `updated` more than 2 days old -> the defaults: reserve 20,000, copytrade
@@ -42,9 +44,19 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+import onedrive_paths
+
 log = logging.getLogger(__name__)
 
-CONTRACT_REMOTE = "onedrive:Data/StockDataAnalytics/mars/copytrade/eodhd_usage.json"
+
+def contract_remotes() -> list[str]:
+    """Where to read the contract, in order: under DATA_ROOT, then (new
+    layout only) the old path, which copytrade also publishes to for a week
+    after the move. Drop the fallback once copytrade stops (doc/ONEDRIVE_CUTOVER.md)."""
+    first = onedrive_paths.path("eodhd_usage")
+    old = onedrive_paths.under(onedrive_paths.OLD_ROOT, "eodhd_usage")
+    return [first] if first == old else [first, old]
+
 NY = ZoneInfo("America/New_York")
 EODHD_HOST = "eodhd.com"
 USER_URL = "https://eodhd.com/api/user"
@@ -238,17 +250,19 @@ def _token_from_env() -> str:
 
 
 def _rclone_cat() -> str | None:
-    try:
-        r = subprocess.run(["rclone", "cat", CONTRACT_REMOTE], capture_output=True, text=True,
-                           timeout=120)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        log.warning("reading %s: %s", CONTRACT_REMOTE, e)
-        return None
-    if r.returncode:
-        log.warning("reading %s: rclone exit %d: %s", CONTRACT_REMOTE, r.returncode,
-                    r.stderr.strip()[-200:])
-        return None
-    return r.stdout
+    for remote in contract_remotes():
+        try:
+            r = subprocess.run(["rclone", "cat", remote], capture_output=True, text=True,
+                               timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log.warning("reading %s: %s", remote, e)
+            continue
+        if r.returncode:
+            log.warning("reading %s: rclone exit %d: %s", remote, r.returncode,
+                        r.stderr.strip()[-200:])
+            continue
+        return r.stdout
+    return None
 
 
 _share: Share | None = None

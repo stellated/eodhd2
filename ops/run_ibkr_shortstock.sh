@@ -15,6 +15,7 @@
 #
 # Kept unchanged, gzipped, in ${RAW_DIR}/<New York date>/, with a
 # manifest.tsv (file, bytes, md5, BOF timestamp, rows). Copied to OneDrive
+# (capture/ibkr_shortstock under DATA_ROOT; src/onedrive_paths.py)
 # after each run and kept locally 14 days; a failed upload is logged, not
 # fatal: the next run uploads again. Any file that fails its checks fails the
 # run (after the others are kept and uploaded), so the alert fires.
@@ -35,7 +36,8 @@ if [ -f "${REPO_DIR}/ops/daily-update.env" ]; then
 fi
 FTP_URL="${IBKR_FTP_URL:-ftp://ftp2.interactivebrokers.com}"
 RAW_DIR="${IBKR_RAW_DIR:-${HOME}/data/ibkr_shortstock}"
-RAW_REMOTE="${IBKR_RAW_REMOTE:-onedrive:Data/StockDataAnalytics/mars/ibkr_shortstock}"
+if [ -n "${DATA_ROOT:-}" ]; then export DATA_ROOT; fi  # src/onedrive_paths.py
+RAW_REMOTE="${IBKR_RAW_REMOTE:-$(python3 "${REPO_DIR}/src/onedrive_paths.py" ibkr_shortstock)}"
 MARGIN_FILES="${IBKR_MARGIN_FILES:-stockmargin_final_dtls.IB-AU.dat}"
 MIN_COUNTRIES="${IBKR_MIN_COUNTRIES:-15}"
 MIN_USA_ROWS="${IBKR_MIN_USA_ROWS:-5000}"

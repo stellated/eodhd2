@@ -15,8 +15,9 @@ if [ -f "${REPO_DIR}/ops/daily-update.env" ]; then
 fi
 OPTIONABLE_DB="${OPTIONABLE_DB:-${HOME}/data/optionable.db}"
 OPTIONABLE_RAW="${OPTIONABLE_RAW:-${HOME}/data/optionable_raw}"
-OPTIONABLE_RCLONE_REMOTE="${OPTIONABLE_RCLONE_REMOTE:-onedrive:Data/StockDataAnalytics/mars/optionable.db}"
-OPTIONABLE_RAW_REMOTE="${OPTIONABLE_RAW_REMOTE:-onedrive:Data/StockDataAnalytics/mars/optionable_raw}"
+if [ -n "${DATA_ROOT:-}" ]; then export DATA_ROOT; fi  # src/onedrive_paths.py
+OPTIONABLE_RCLONE_REMOTE="${OPTIONABLE_RCLONE_REMOTE:-$(python3 "${REPO_DIR}/src/onedrive_paths.py" optionable_db)}"
+OPTIONABLE_RAW_REMOTE="${OPTIONABLE_RAW_REMOTE:-$(python3 "${REPO_DIR}/src/onedrive_paths.py" optionable_raw)}"
 PY="${REPO_DIR}/.venv/bin/python"
 
 mkdir -p "$(dirname "${OPTIONABLE_DB}")" "${OPTIONABLE_RAW}"

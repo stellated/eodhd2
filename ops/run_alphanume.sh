@@ -19,7 +19,8 @@ if [ -f "${REPO_DIR}/ops/daily-update.env" ]; then
     source "${REPO_DIR}/ops/daily-update.env"
 fi
 ALPHANUME_DB="${ALPHANUME_DB:-${HOME}/data/alphanume.db}"
-ALPHANUME_RCLONE_REMOTE="${ALPHANUME_RCLONE_REMOTE:-onedrive:Data/StockDataAnalytics/mars/alphanume.db}"
+if [ -n "${DATA_ROOT:-}" ]; then export DATA_ROOT; fi  # src/onedrive_paths.py
+ALPHANUME_RCLONE_REMOTE="${ALPHANUME_RCLONE_REMOTE:-$(python3 "${REPO_DIR}/src/onedrive_paths.py" alphanume_db)}"
 PY="${REPO_DIR}/.venv/bin/python"
 
 mkdir -p "$(dirname "${ALPHANUME_DB}")"
