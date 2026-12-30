@@ -28,8 +28,9 @@ remove entries there as they're fixed.
 
 - **Host: venus** (Mac, M2), account `eodhd`, repo at `/Users/eodhd/Repos/eodhd2`, work
   dbs in `~/data` (mode 700: holds hold-out material). Moved from mars 2026-12-08 (see
-  `doc/DESIGN_DECISIONS.md`, "eodhd2 moves to venus"). Nothing of eodhd2's is scheduled
-  here. On mars (`ssh mars`): copytrade runs the IG and optionable jobs, and mars's
+  `doc/DESIGN_DECISIONS.md`, "eodhd2 moves to venus"). One eodhd2 job is scheduled
+  here: the Cboe relay for copytrade (`ops/eodhd.cboe-relay.plist`, a LaunchAgent, from
+  2026-12-31; see DESIGN_DECISIONS, "Cboe's files relayed from venus"). On mars (`ssh mars`): copytrade runs the IG and optionable jobs, and mars's
   eodhd2 checkout runs the daily IBKR shortstock capture (`ops/run_ibkr_shortstock.sh`,
   from 2026-12-28) and the failure alert, so don't remove it.
 - macOS tools: bash 3.2, BSD userland (no `sha1sum`: use `shasum`; no `sed -i` without

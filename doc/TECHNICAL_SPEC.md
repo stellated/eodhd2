@@ -851,6 +851,20 @@ top-1,000 pool by dollar volume, membership spans mapped to EODHD codes, IG,
 `bar_gaps`) follows. EODHD's `vo` is split-adjusted, so dollar volume is
 `cl` x `vo` / later split ratios. See `doc/SF1_EXTRACT.md`.
 
+## scripts/cboe_relay.py: Cboe's files for copytrade, from venus (added 2026-12-31)
+
+Cboe refuses mars (HTTP 403 since 2026-12-29), so venus fetches the two Cboe
+files of copytrade's optionable capture (the symbol directory and the weeklys
+list) on New York weekdays from 18:15, checks them as copytrade does (header,
+row count), and uploads each gzipped unchanged to
+`<cboe_relay>/<New York date>/<name>.csv.gz` (`onedrive_paths`:
+`mars/cboe_relay`, then `capture/cboe_relay` after the cutover), keeping 14
+days. Run by the LaunchAgent `eodhd.cboe-relay` (`ops/eodhd.cboe-relay.plist`,
+every 5 minutes; `--scheduled` acts 18:15-18:34 New York only, so daylight
+saving needs no handling), log in `~/data/cboe_relay.log`. mars falls back to
+these copies if Cboe still refuses it at 18:30. See copytrade's
+`proposals/cboe-relay-for-eodhd2.md`.
+
 ## src/eodhd_share.py: sharing the EODHD key with copytrade (added 2026-12-09)
 
 `get(url, **kwargs)` is `requests.get()`, but for eodhd.com it first obeys

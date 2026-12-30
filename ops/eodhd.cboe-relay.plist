@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- venus, account eodhd: Cboe's two optionable files for copytrade (scripts/cboe_relay.py).
+     Install: cp ops/eodhd.cboe-relay.plist ~/Library/LaunchAgents/ &&
+              launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/eodhd.cboe-relay.plist
+     Fires every 5 minutes; the script itself acts only 18:15-18:34 New York on weekdays. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>eodhd.cboe-relay</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string><string>-c</string>
+    <string>cd /Users/eodhd/Repos/eodhd2 &amp;&amp; .venv/bin/python scripts/cboe_relay.py --scheduled &gt;&gt; /Users/eodhd/data/cboe_relay.log 2&gt;&amp;1</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><false/>
+</dict>
+</plist>

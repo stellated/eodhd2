@@ -30,8 +30,11 @@ the files) and 13:30-14:30 (steps 8-11: copytrade switches, timers started).** T
   notes, rollback with copytrade's double publishing simulated, a stray file).
   On OneDrive itself a folder move is a server-side rename (checked in a
   scratch folder: about 10 s a folder, modtimes and hashes kept).
-- Nothing of eodhd2's on venus is scheduled, so there's nothing to pause in
-  step 6: no fetches, builds or alias pushes from venus that morning before
+- venus's one scheduled job, the Cboe relay (`eodhd.cboe-relay`, from
+  2026-12-31), acts only on New York weekdays, so it doesn't run that Monday
+  morning (Sunday in New York). It writes `mars/cboe_relay/` until the
+  `DEFAULT_ROOT` flip, then `capture/cboe_relay/`; the move carries the folder
+  across. Otherwise nothing to pause in step 6: no fetches, builds or alias pushes from venus that morning before
   the moves are checked.
 - IBKR timing: Sunday's 09:00 New York capture runs at 01:00 Monday
   Melbourne, before step 5, so it's taken and then moved; no run falls while
@@ -43,7 +46,7 @@ the files) and 13:30-14:30 (steps 8-11: copytrade switches, timers started).** T
 
 ```
 cd ~/Repos/eodhd2
-python3 scripts/onedrive_cutover.py plan          # 32 moves, nothing unplaced
+python3 scripts/onedrive_cutover.py plan          # 33 moves, nothing unplaced
 python3 scripts/onedrive_cutover.py move          # ~5 minutes; ends with verify
 python3 scripts/onedrive_cutover.py notes         # verifies again, then README.md + MOVED.txt
 ```

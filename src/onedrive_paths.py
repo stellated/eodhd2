@@ -31,6 +31,7 @@ PATHS = {
     'optionable_raw': ('mars/optionable_raw', 'capture/optionable_raw'),
     'ibkr_shortstock': ('mars/ibkr_shortstock', 'capture/ibkr_shortstock'),
     'ibkr_cfd': ('mars/ibkr_cfd', 'capture/ibkr_cfd'),
+    'cboe_relay': ('mars/cboe_relay', 'capture/cboe_relay'),
     'optionable_db': ('mars/optionable.db', 'datasets/optionable.db'),
     'alphanume_db': ('mars/alphanume.db', 'datasets/alphanume.db'),
     'universe_db': ('mars/universe.db', 'datasets/universe.db'),

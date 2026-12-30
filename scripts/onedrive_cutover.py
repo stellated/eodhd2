@@ -40,6 +40,7 @@ DIRS = {
     'mars/optionable_raw': 'capture/optionable_raw',
     'mars/ibkr_shortstock': 'capture/ibkr_shortstock',
     'mars/ibkr_cfd': 'capture/ibkr_cfd',
+    'mars/cboe_relay': 'capture/cboe_relay',
     'mars/index_membership': 'datasets/index_membership',
     'mars/copytrade': 'live/copytrade',
     'mars/units': 'live/units',

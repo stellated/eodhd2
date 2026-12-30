@@ -2946,6 +2946,31 @@ for splits after the in-sample end too).
 - **Not available on our plan:** historical market cap and fundamentals
   (HTTP 403), and EODHD gives no delisting date or reason.
 
+### Cboe's files relayed from venus (2026-12-31)
+**Request (copytrade, `proposals/cboe-relay-for-eodhd2.md`; Ian's option 3,
+2026-12-30):** Cboe's website refuses mars with HTTP 403 since 2026-12-29
+(data-centre addresses, it seems), which loses qgmi's universe the members
+only Cboe lists (9 of 586 on 2026-12-28). venus, at home, gets 200 for both
+files (checked 2026-12-31; the directory URL redirects, so redirects are
+followed, as `requests` does on mars).
+
+**Decision (Ian: install it):** `scripts/cboe_relay.py`, eodhd2's first
+scheduled job on venus, a LaunchAgent for account `eodhd`.
+- **Every 5 minutes, acting 18:15-18:34 New York** on weekdays until both
+  copies are up: launchd's calendar times are venus's local time, and
+  Melbourne and New York change daylight saving on different dates. The
+  retries stop at 18:35, when mars reads the copies.
+- **Checks are copytrade's** (header and its own row count); a file that fails
+  isn't uploaded, since mars treats a missing file and a bad one alike. No
+  alert here: mars reports a missing copy.
+- **Path through `onedrive_paths`** (`cboe_relay`): `mars/cboe_relay` in the
+  old layout, `capture/cboe_relay` in the new, and in the cutover's moves, so a
+  copy written before Monday 4 January doesn't put files in `Data/Trading`
+  before the move (which refuses a new root holding files).
+- **Depends on venus being awake.** Its AC sleep setting is 1 minute, and a
+  LaunchAgent doesn't wake the Mac, so venus needs to stay awake on AC
+  (asked of Ian 2026-12-31: `sudo pmset -c sleep 0`).
+
 ---
 
 ## v2.0 deferred features

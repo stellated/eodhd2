@@ -16,6 +16,7 @@ Each project builds these paths from one setting, `DATA_ROOT`
 | `capture/ig_tiered/` | IG's tiered-margin spreadsheets, raw | copytrade | daily |
 | `capture/optionable_raw/<date>/` | OCC, Cboe, NYSE, ASX and EODHD lists, raw | copytrade | weekdays 18:30 New York |
 | `capture/ibkr_shortstock/<date>/` | IBKR's shortstock and IB-AU margin files, raw, with `manifest.tsv`; IBKR Australia's CFD list weekly | eodhd2 (mars checkout) | daily 09:00 New York |
+| `capture/cboe_relay/<date>/` | Cboe's directory and weeklys list, fetched from venus because Cboe refuses mars; kept 14 days | eodhd2 (venus) | weekdays 18:15 New York |
 | `capture/ibkr_cfd/` | the first, hand-taken IBKR CFD list | eodhd2 | once (2026-12-28) |
 | `datasets/optionable.db` | daily optionable capture, US and AU | copytrade | weekdays |
 | `datasets/alphanume.db` | the alphanume trial's raw responses | eodhd2 | no longer updated |
