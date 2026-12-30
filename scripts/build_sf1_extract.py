@@ -278,7 +278,8 @@ def run_start_checks(out):
     # trading days = AAPL's bars (it trades every session in range)
     days = [d for (d,) in out.execute("SELECT date FROM daily WHERE code='AAPL.US' ORDER BY 1")]
     idx = {d: i for i, d in enumerate(days)}
-    expect_start = {"V": "2008-03-19", "MA": "2006-05-25", "META": "2012-05-18"}
+    expect_start = {"V": "2008-03-19", "MA": "2006-05-25", "META": "2012-05-18",
+                    "TSLA": "2010-06-29"}   # listing dates
     for t in FARMER + BENCHMARKS:
         c = t + ".US"
         ds = [d for (d,) in out.execute("SELECT date FROM daily WHERE code=? ORDER BY 1", (c,))]
