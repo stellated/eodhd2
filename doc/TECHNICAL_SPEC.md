@@ -839,6 +839,18 @@ revision ids, redirects resolved, into `~/data/index_membership.db`) and
 `coverage`). S&P 500 reliable from 2011, checked against old revisions of the
 list page; Nasdaq-100 from 2007, unchecked. See `doc/INDEX_MEMBERSHIP.md`.
 
+## scripts/build_sf1_extract.py: sf1's in-sample extract (added 2026-12-30)
+
+Daily bars, 2006-01-01 to 2025-06-30 (requested with exactly that range, so no
+hold-out bar is downloaded), into a work db (`~/data/sf1.db`). Steps `lists`
+(EODHD's US symbol lists), `bars [--universe]` and `splits [--universe]` (one
+call per code; `--universe` is every Common Stock, current and delisted, 51,225
+codes on 2026-12-30), `build-start` (part 1: Farmer's 20, SPY/QQQ/RSP,
+`securities`, with the request's acceptance checks). Part 2 (the month-end
+top-1,000 pool by dollar volume, membership spans mapped to EODHD codes, IG,
+`bar_gaps`) follows. EODHD's `vo` is split-adjusted, so dollar volume is
+`cl` x `vo` / later split ratios. See `doc/SF1_EXTRACT.md`.
+
 ## src/eodhd_share.py: sharing the EODHD key with copytrade (added 2026-12-09)
 
 `get(url, **kwargs)` is `requests.get()`, but for eodhd.com it first obeys

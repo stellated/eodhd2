@@ -2923,6 +2923,29 @@ exactly.
 
 See `doc/INDEX_MEMBERSHIP.md`.
 
+### sf1's pool: EODHD volume is split-adjusted (2026-12-30)
+**Request (sf1, `proposals/eodhd2-sf1.md`):** at each month end, the top
+1,000 US common stocks by median daily dollar volume (`cl` x `vo`) over 60
+trading days, from EODHD's whole universe, delisted included (Ian chose this
+pool over the Wikipedia membership).
+
+**Found:** EODHD's `cl` is as traded but `vo` is adjusted for every later
+split (AAPL 2006-01-03: 807M, about 28x the shares traded). So `cl` x `vo`
+overstates dollar volume before each split by its ratio, and `ac` x `vo`
+understates it by each stock's own dividend factor. Dollar volume is
+`cl` x `vo` divided by the product of later split ratios, from EODHD's
+splits endpoint (one call a code, fetched to today since `vo` is adjusted
+for splits after the in-sample end too).
+
+**Decisions (told to sf1 as defaults):**
+- **Every Common Stock in both lists, whatever its last exchange.** EODHD's
+  exchange is the last one (Washington Mutual's NYSE history is under
+  `WAMUQ`, OTC), so a filter on it would drop failures.
+- **Per-ticker fetch** (51,225 calls, plus splits) rather than EODHD's bulk
+  endpoint (100 calls a date, about 490,000 for 2006-2025).
+- **Not available on our plan:** historical market cap and fundamentals
+  (HTTP 403), and EODHD gives no delisting date or reason.
+
 ---
 
 ## v2.0 deferred features
