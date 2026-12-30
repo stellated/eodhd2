@@ -239,6 +239,7 @@ def cmd_build_start(a, db):
         role = "farmer" if c[:-3] in FARMER else "benchmark"
         out.execute("INSERT INTO securities VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (c, *s, role, first, last, n, int(s[5] == "delisted"), None))
+    out.commit()
     out.execute("DETACH w")
     ok = run_start_checks(out)
     info = {"built_at": now(), "eodhd2_commit": sha, "request": "sf1 proposals/eodhd2-sf1.md",
