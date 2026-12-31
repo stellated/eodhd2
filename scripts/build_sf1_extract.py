@@ -692,7 +692,13 @@ def cmd_build(a, db):
                 "g.source_modified, g.description, g.new_positions, g.shortable, "
                 "g.guaranteed_stop_premium, g.borrow_rate, g.tier1_limit, g.tier1_rate "
                 "FROM r.ig_margins_resolved g JOIN want USING (code) "
-                "WHERE g.download_date <= ? AND g.source_modified <= ?", (END, END))
+                "WHERE g.download_date <= ? AND g.source_modified <= ? "
+                # a row found through an alias only if the alias is a pure rename: a
+                # merger alias would give another company's row (AMWD's for MBC)
+                "AND (g.renamed_on IS NULL OR EXISTS (SELECT 1 FROM r.ticker_aliases a "
+                "WHERE a.ratio = 1 AND a.cash_price IS NULL AND ((a.old_code = g.ig_code AND "
+                "a.new_code = g.code) OR (a.old_code = g.code AND a.new_code = g.ig_code))))",
+                (END, END))
     out.commit()
     out.execute("DETACH r")
     out.execute("DETACH w")
