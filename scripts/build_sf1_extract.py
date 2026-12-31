@@ -787,7 +787,7 @@ def build_bar_gaps(out, db, days, pos):
         if not len(lastbar) or e - lastbar[-1] >= MAX_GAP:
             lb = days[lastbar[-1]] if len(lastbar) else None
             rows.append(("pool", None, code, me, lb or me, me,
-                         e - (lastbar[-1] if len(lastbar) else e),
+                         int(e - (lastbar[-1] if len(lastbar) else e)),
                          f"no bar in the last {MAX_GAP} sessions to the month end"))
     out.executemany("INSERT INTO bar_gaps VALUES (?,?,?,?,?,?,?,?)", rows)
 
@@ -861,6 +861,16 @@ def run_full_checks(out, days):
         add("member has a bar or a bar_gaps row", idx, unmapped == 0,
             f"{unmapped} member-dates without either, over {len(firsts)} first sessions; "
             f"{near} with no bar that day but one within {MAX_GAP} sessions")
+    # Information, not pass/fail: member series that are thin at EODHD (under
+    # 95% of the segment's sessions have a bar, or over 5% of bars have no volume)
+    thin = out.execute(
+        "SELECT m.idx, m.code, sum(m.sessions), (SELECT count(*) FROM daily d WHERE d.code = "
+        "m.code AND d.date BETWEEN min(m.from_date) AND max(m.to_date)), (SELECT count(*) "
+        "FROM daily d WHERE d.code = m.code AND d.vo = 0 AND d.date BETWEEN min(m.from_date) "
+        "AND max(m.to_date)) FROM membership m GROUP BY m.idx, m.member_id, m.code").fetchall()
+    thin = [f"{i} {c}: {b} bars/{n} sessions, {z} without volume" for i, c, n, b, z in thin
+            if b < 0.95 * n or z > 0.05 * b]
+    add("thin member series (information)", "membership", True, "; ".join(thin) or "none")
     out.executemany("INSERT INTO checks VALUES (?,?,?,?)", rows)
     for r in rows:
         print(*r, sep=" | ")
