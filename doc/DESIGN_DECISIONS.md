@@ -2969,7 +2969,7 @@ scheduled job on venus, a LaunchAgent for account `eodhd`.
   before the move (which refuses a new root holding files).
 - **Depends on venus being awake.** Its AC sleep setting is 1 minute, and a
   LaunchAgent doesn't wake the Mac, so venus needs to stay awake on AC
-  (asked of Ian 2026-12-31: `sudo pmset -c sleep 0`).
+  (Ian set `pmset -c sleep 0` on 2026-12-31; it needs an admin password, so not from this account).
 
 ---
 
