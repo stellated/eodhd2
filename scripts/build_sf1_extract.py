@@ -835,27 +835,32 @@ def run_full_checks(out, days):
     firsts = [d for p, d in zip(["0000-00"] + [x[:7] for x in days], days) if p != d[:7]]
     for idx, lo_n, hi_n, frm in (("spx", 500, 505, "2011-01-01"), ("ndx", 100, 107,
                                                                    "2007-01-01")):
-        bad, unmapped, worst = [], 0, (999, 0)
+        bad, unmapped, worst, near = [], 0, (999, 0), 0
         for d in firsts:
+            i = days.index(d)
+            d0, d1 = days[max(0, i - MAX_GAP)], days[min(len(days) - 1, i + MAX_GAP)]
             n_mem = out.execute("SELECT count(*) FROM membership_spans WHERE idx = ? AND "
                                 "from_date <= ? AND to_date >= ?", (idx, d, d)).fetchone()[0]
             if d >= frm:
                 worst = (min(worst[0], n_mem), max(worst[1], n_mem))
                 if not lo_n <= n_mem <= hi_n:
                     bad.append(f"{d}:{n_mem}")
-            no_bar = out.execute(
-                "SELECT count(*) FROM membership_spans s WHERE s.idx = ? AND s.from_date <= ? "
-                "AND s.to_date >= ? AND NOT EXISTS (SELECT 1 FROM membership m JOIN daily dd "
-                "ON dd.code = m.code AND dd.date = ? WHERE m.idx = s.idx AND m.member_id = "
-                "s.member_id AND m.from_date <= ? AND m.to_date >= ?) AND NOT EXISTS (SELECT 1 "
-                "FROM bar_gaps g WHERE g.source = s.idx AND g.member_id = s.member_id AND "
-                "g.from_date <= ? AND g.to_date >= ?)", (idx, d, d, d, d, d, d, d)).fetchone()[0]
-            unmapped += no_bar
+            # a bar that day or within MAX_GAP sessions either side (the request's
+            # "no bar within 5 trading days"), else a bar_gaps row
+            q = ("SELECT count(*) FROM membership_spans s WHERE s.idx = ? AND s.from_date <= ? "
+                 "AND s.to_date >= ? AND NOT EXISTS (SELECT 1 FROM membership m JOIN daily dd "
+                 "ON dd.code = m.code AND dd.date BETWEEN ? AND ? WHERE m.idx = s.idx AND "
+                 "m.member_id = s.member_id AND m.from_date <= ? AND m.to_date >= ?)")
+            gap = (" AND NOT EXISTS (SELECT 1 FROM bar_gaps g WHERE g.source = s.idx AND "
+                   "g.member_id = s.member_id AND g.from_date <= ? AND g.to_date >= ?)")
+            unmapped += out.execute(q + gap, (idx, d, d, d0, d1, d, d, d, d)).fetchone()[0]
+            near += (out.execute(q + gap, (idx, d, d, d, d, d, d, d, d)).fetchone()[0])
         add("members per month", idx, not bad,
             f"first sessions from {frm}: {worst[0]}-{worst[1]} members"
             + (f"; outside {lo_n}-{hi_n}: {', '.join(bad[:12])}" if bad else ""))
         add("member has a bar or a bar_gaps row", idx, unmapped == 0,
-            f"{unmapped} member-dates without either, over {len(firsts)} first sessions")
+            f"{unmapped} member-dates without either, over {len(firsts)} first sessions; "
+            f"{near} with no bar that day but one within {MAX_GAP} sessions")
     out.executemany("INSERT INTO checks VALUES (?,?,?,?)", rows)
     for r in rows:
         print(*r, sep=" | ")
