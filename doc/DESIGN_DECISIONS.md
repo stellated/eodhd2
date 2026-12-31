@@ -2967,8 +2967,8 @@ scheduled job on venus, a LaunchAgent for account `eodhd`.
   old layout, `capture/cboe_relay` in the new, and in the cutover's moves, so a
   copy written before Monday 4 January doesn't put files in `Data/Trading`
   before the move (which refuses a new root holding files).
-- **Depends on venus being awake.** Its AC sleep setting is 1 minute, and a
-  LaunchAgent doesn't wake the Mac, so venus needs to stay awake on AC
+- **Depends on venus being awake.** Its AC sleep setting was 1 minute, and a
+  LaunchAgent doesn't wake the Mac, so venus must stay awake on AC
   (Ian set `pmset -c sleep 0` on 2026-12-31; it needs an admin password, so not from this account).
 
 ---
