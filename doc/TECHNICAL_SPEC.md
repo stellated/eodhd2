@@ -846,10 +846,16 @@ hold-out bar is downloaded), into a work db (`~/data/sf1.db`). Steps `lists`
 (EODHD's US symbol lists), `bars [--universe]` and `splits [--universe]` (one
 call per code; `--universe` is every Common Stock, current and delisted, 51,225
 codes on 2026-12-30), `build-start` (part 1: Farmer's 20, SPY/QQQ/RSP,
-`securities`, with the request's acceptance checks). Part 2 (the month-end
-top-1,000 pool by dollar volume, membership spans mapped to EODHD codes, IG,
-`bar_gaps`) follows. EODHD's `vo` is split-adjusted, so dollar volume is
-`cl` x `vo` / later split ratios. See `doc/SF1_EXTRACT.md`.
+`securities`, with the request's acceptance checks), `rank` (per code and
+month end, the 60-session median real dollar volume, `cl` x `vo` / later split
+ratios since EODHD's `vo` is split-adjusted, into `dv_month`; then the top
+1,000 per month end, with not-a-stock codes and identical series set aside),
+`pool` (the top 1,000 again, after a rule change), `map` (each Wikipedia
+membership span's sessions to EODHD codes: the span's own tickers first, other
+codes only for runs of more than 10 sessions, names checked, `MAP_OVERRIDE` for
+35 hand-checked spans) and `build` (part 2: bars for every pool and member code,
+`pool`, `membership`, `bar_gaps`, `ig`, `securities`, checks). See
+`doc/SF1_EXTRACT.md`.
 
 ## scripts/cboe_relay.py: Cboe's files for copytrade, from venus (added 2026-12-31)
 

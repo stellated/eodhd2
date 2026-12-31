@@ -2946,6 +2946,35 @@ for splits after the in-sample end too).
 - **Not available on our plan:** historical market cap and fundamentals
   (HTTP 403), and EODHD gives no delisting date or reason.
 
+### sf1's pool and membership mapping (2026-12-31)
+**Part 2 of sf1's request** (`sf1_insample_2026-12-31.db`, `doc/SF1_EXTRACT.md`).
+
+**Found:**
+- **EODHD types some non-stocks as Common Stock:** warrants, units, rights,
+  and preferred or debt lines (WFC-WS, BAC-WS-A, LHC-UN, ISF-CL, SHA). Some
+  carry the stock's own bars, so they ranked in the pool.
+  - Rule: a ticker with a dash is kept only with a class letter A-H (BRK-B).
+  - Names saying warrant, rights, units each, preferred (not as the first
+    word: Preferred Apartment Communities) or when issued are out.
+- **One series under several codes** after renames (CTL/LUMN; the old IAC
+  under IAC, PPLI and MTCH): ranked once.
+- **Wikipedia's article for a member can redirect to its acquirer** (Centex to
+  PulteGroup, Rowan to Valaris). Another ticker of the same article can be a
+  different share class (GOOGL's to GOOG).
+  - So the span's own tickers come first.
+  - Other codes fill only runs of more than 10 unmapped sessions, and must
+    match the span's own names, not the article title.
+  - Codes found by name alone must match the whole name ("Apple Inc." matched
+    "Apple iSports" on the first word, and STT matched SPY's "State Street").
+- **EODHD has thin or empty series for some large past members:** Allegheny
+  Energy's volume is missing, Goodrich 2009-2012 has 81 bars, and Sara Lee,
+  Marshall & Ilsley and Countrywide have none. These are listed (a `checks`
+  row, `bar_gaps`), not patched.
+- **`ig_margins_resolved` follows a merger alias** to the target's row
+  (MasterBrand to American Woodmark's 2022 row). The extract keeps alias rows
+  only for pure renames (ratio 1, no cash). The view itself is unchanged; any
+  extract that uses it should do the same.
+
 ### Cboe's files relayed from venus (2026-12-31)
 **Request (copytrade, `proposals/cboe-relay-for-eodhd2.md`; Ian's option 3,
 2026-12-30):** Cboe's website refuses mars with HTTP 403 since 2026-12-29
