@@ -116,6 +116,11 @@ CREATE TABLE IF NOT EXISTS pool_excluded (code TEXT PRIMARY KEY, reason TEXT NOT
     months INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pool_duplicates (month_end TEXT NOT NULL, code TEXT NOT NULL,
     same_as TEXT NOT NULL, median_dv REAL NOT NULL, PRIMARY KEY (month_end, code));
+CREATE TABLE IF NOT EXISTS split_volume (code TEXT NOT NULL, date TEXT NOT NULL,
+    ratio REAL NOT NULL, bars_before INTEGER NOT NULL, bars_after INTEGER NOT NULL,
+    step REAL, applied INTEGER NOT NULL, basis TEXT NOT NULL, PRIMARY KEY (code, date));
+CREATE TABLE IF NOT EXISTS pool_implausible (month_end TEXT NOT NULL, code TEXT NOT NULL,
+    median_dv REAL NOT NULL, ceiling REAL NOT NULL, PRIMARY KEY (month_end, code));
 """
 
 
@@ -252,11 +257,152 @@ def split_factors(dates, splits):
     return f
 
 
+# Is EODHD's vo adjusted for a split? Not always (sf1's follow-up, 2027-01-02:
+# SONG's 2012 vo is shares as traded despite four later reverse splits; so is
+# E*TRADE's before its 2010 1-for-10). Across a split, cl steps by 1/ratio
+# whatever vo does, so cl x vo (median of the STEP_BARS traded bars each side)
+# keeps its level if vo is as traded, and steps by 1/ratio if vo is adjusted:
+# step = log(after/before) / log(1/ratio), ~0 as traded, ~1 adjusted. Trading
+# itself moves that median by tens of percent, and by more at the events that
+# come with splits, so:
+# - forward splits are always applied: EODHD adjusts them (AAPL, NVDA, BRK-B,
+#   and NFLX/BKNG/KLAC/NOW after 2025-06-30, checked), and the liquid ones the
+#   test calls as traded are trading surges after the split (BRK-B 0.43) or ADR
+#   ratio changes. Wrongly applied, a forward split only lowers a code's figure;
+# - reverse splits under TEST_MIN_RATIO are applied untested;
+# - larger reverse splits are tested, and applied only if step >= STEP_ADJUSTED;
+#   untestable ones (after 2025-06-30, or under STEP_MIN_BARS traded bars on a
+#   side) are applied, as EODHD did for listed stocks after 2025-06-30 (LCID,
+#   AMCR, checked);
+# - then the ceiling: a reverse split is dropped while applying it puts the code
+#   above the largest S&P 500 or Nasdaq-100 member's median_dv in a month
+#   (ceiling_guard). A code-month still above it after that is set aside from
+#   the pool (pool_implausible): EODHD's prices are wrong there (prices at its
+#   1,000,000 cap, a dead company's code carrying another price scale).
+STEP_BARS, STEP_MIN_BARS = 20, 10
+TEST_MIN_RATIO = 4
+STEP_ADJUSTED = 0.5
+
+
+def split_verdict(ratio, before, after):
+    """(step, applied, basis) for one split; before/after: [(cl, vo)] traded bars."""
+    import math
+    import statistics as st
+    step = None
+    if ratio == 1:
+        return None, 1, "ratio 1: no effect"
+    if len(before) >= STEP_MIN_BARS and len(after) >= STEP_MIN_BARS:
+        dvb = st.median(c * v for c, v in before)
+        dva = st.median(c * v for c, v in after)
+        step = math.log(dva / dvb) / math.log(1 / ratio)
+    if ratio > 1:
+        return step, 1, "forward: applied"
+    if 1 / ratio < TEST_MIN_RATIO:
+        return step, 1, "small reverse: applied untested"
+    if step is None:
+        return None, 1, "reverse, untestable: applied"
+    return (step, 1, "reverse, tested: adjusted") if step >= STEP_ADJUSTED else \
+        (step, 0, "reverse, tested: as traded")
+
+
+def cmd_split_volume(db):
+    """split_volume: every split of every code with bars, and whether to divide by it."""
+    db.execute("DELETE FROM split_volume")
+    spl = db.execute("SELECT s.code, s.date, s.ratio FROM splits s "
+                     "WHERE s.ratio > 0 "
+                     "AND s.code IN (SELECT code FROM fetch_status WHERE rows > 0) "
+                     "ORDER BY s.code, s.date").fetchall()
+    out = []
+    for code, sd, r in spl:
+        before = db.execute("SELECT cl, vo FROM daily WHERE code = ? AND date < ? AND vo > 0 "
+                            "AND cl > 0 ORDER BY date DESC LIMIT ?",
+                            (code, sd, STEP_BARS)).fetchall()
+        after = db.execute("SELECT cl, vo FROM daily WHERE code = ? AND date >= ? AND vo > 0 "
+                           "AND cl > 0 ORDER BY date LIMIT ?", (code, sd, STEP_BARS)).fetchall()
+        step, applied, basis = split_verdict(r, before, after)
+        out.append((code, sd, r, len(before), len(after), step, applied, basis))
+    db.executemany("INSERT INTO split_volume VALUES (?,?,?,?,?,?,?,?)", out)
+    db.commit()
+
+
+def code_dv(db, code, days, pos, ends, end_pos):
+    """[(code, month_end, median_dv, traded, window_sum)] with the applied splits."""
+    import numpy as np
+    import pandas as pd
+    bars = db.execute("SELECT date, cl, vo FROM daily WHERE code = ? ORDER BY date",
+                      (code,)).fetchall()
+    spl = db.execute("SELECT date, ratio FROM split_volume WHERE code = ? AND applied = 1",
+                     (code,)).fetchall()
+    dates = [b[0] for b in bars]
+    cl = np.array([b[1] or 0.0 for b in bars], dtype=float)
+    vo = np.array([b[2] or 0 for b in bars], dtype=float)
+    dv = cl * vo / split_factors(dates, spl)
+    idx = pos.get_indexer(dates)
+    full = np.zeros(len(days))
+    full[idx[idx >= 0]] = dv[idx >= 0]
+    s = pd.Series(full)
+    med = s.rolling(WINDOW).median().to_numpy()[end_pos]
+    traded = (s > 0).astype(int).rolling(WINDOW).sum().to_numpy()[end_pos]
+    tot = s.rolling(WINDOW).sum().to_numpy()[end_pos]
+    return [(code, e, float(m), int(t), float(w))
+            for e, m, t, w in zip(ends, med, traded, tot) if m > 0], int((idx < 0).sum())
+
+
+def ceiling(db, idxs=("spx", "ndx")):
+    """{month_end: the largest index member's median_dv} (membership from `map`).
+    Both indexes by default: TSLA out-traded every S&P 500 member in 2020 while
+    only in the Nasdaq-100."""
+    q = ",".join("?" * len(idxs))
+    return dict(db.execute(
+        "SELECT d.month_end, max(d.median_dv) FROM dv_month d JOIN membership m "
+        f"ON m.code = d.code AND m.idx IN ({q}) AND d.month_end BETWEEN m.from_date "
+        "AND m.to_date GROUP BY d.month_end", idxs))
+
+
+def ceiling_guard(db, days, pos, ends, end_pos):
+    """Drop applied reverse splits, smallest ratio first, while a code has a month
+    above the ceiling; the ceiling is recomputed until nothing changes."""
+    for _ in range(5):
+        ceil = ceiling(db)
+        if not ceil:
+            log.warning("ceiling: no membership in the work db (run map): not applied")
+            return
+        over = sorted({c for c, e, m in db.execute(
+            "SELECT code, month_end, median_dv FROM dv_month") if m > ceil.get(e, float("inf"))})
+        if not over:
+            return
+        changed = 0
+        for code in over:
+            while True:
+                bad = [e for c, e, m, t, w in code_dv(db, code, days, pos, ends, end_pos)[0]
+                       if m > ceil.get(e, float("inf"))]
+                if not bad:
+                    break
+                cand = db.execute("SELECT date, ratio FROM split_volume WHERE code = ? "
+                                  "AND applied = 1 AND ratio < 1 AND date > ? "
+                                  "ORDER BY ratio, date LIMIT 1",
+                                  (code, min(bad))).fetchone()
+                if not cand:
+                    log.info("ceiling: %s above it in %d months with no reverse split left "
+                             "to drop", code, len(bad))
+                    break
+                db.execute("UPDATE split_volume SET applied = 0, basis = basis || "
+                           "'; dropped: above the ceiling' WHERE code = ? AND date = ?",
+                           (code, cand[0]))
+                changed += 1
+            db.execute("DELETE FROM dv_month WHERE code = ?", (code,))
+            db.executemany("INSERT INTO dv_month VALUES (?,?,?,?,?)",
+                           code_dv(db, code, days, pos, ends, end_pos)[0])
+        db.commit()
+        log.info("ceiling: %d codes above it, %d reverse splits dropped", len(over), changed)
+        if not changed:
+            return
+
+
 def cmd_rank(a, db):
     """Median real dollar volume (cl x vo / later split ratios: price and shares
     as traded) over the WINDOW sessions to each month end, a session without a
     bar counting as zero; then the top POOL_SIZE Common Stocks per month end."""
-    import numpy as np
     import pandas as pd
     days = sessions(db)
     ends = month_ends(days)
@@ -269,31 +415,20 @@ def cmd_rank(a, db):
         "SELECT code FROM splits_status WHERE status != 'ok'")]
     log.info("rank: %d codes, %d month ends %s..%s; no splits record for %s",
              len(codes), len(ends), ends[0], ends[-1], unsplit)
+    cmd_split_volume(db)
     db.execute("DELETE FROM dv_month")
     off_calendar = 0
     for i, code in enumerate(codes, 1):
-        bars = db.execute("SELECT date, cl, vo FROM daily WHERE code = ? ORDER BY date",
-                          (code,)).fetchall()
-        spl = db.execute("SELECT date, ratio FROM splits WHERE code = ?", (code,)).fetchall()
-        dates = [b[0] for b in bars]
-        cl = np.array([b[1] or 0.0 for b in bars], dtype=float)
-        vo = np.array([b[2] or 0 for b in bars], dtype=float)
-        dv = cl * vo / split_factors(dates, spl)
-        idx = pos.get_indexer(dates)
-        off_calendar += int((idx < 0).sum())
-        full = np.zeros(len(days))
-        full[idx[idx >= 0]] = dv[idx >= 0]
-        s = pd.Series(full)
-        med = s.rolling(WINDOW).median().to_numpy()[end_pos]
-        traded = (s > 0).astype(int).rolling(WINDOW).sum().to_numpy()[end_pos]
-        tot = s.rolling(WINDOW).sum().to_numpy()[end_pos]
-        rows = [(code, e, float(m), int(t), float(w))
-                for e, m, t, w in zip(ends, med, traded, tot) if m > 0]
+        rows, off = code_dv(db, code, days, pos, ends, end_pos)
+        off_calendar += off
         db.executemany("INSERT INTO dv_month VALUES (?,?,?,?,?)", rows)
         if i % 2000 == 0 or i == len(codes):
             db.commit()
             log.info("rank: %d/%d codes", i, len(codes))
     log.info("rank: %d bars on dates that aren't SPY sessions (ignored)", off_calendar)
+    ceiling_guard(db, days, pos, ends, end_pos)
+    for basis, n in db.execute("SELECT basis, count(*) FROM split_volume GROUP BY 1 ORDER BY 1"):
+        log.info("split_volume: %s: %d", basis, n)
     # The pool. One company under two codes (identical bars) is ranked once:
     # the current listing over a delisted one, a plain code over an _old one.
     pool_select(db, ends)
@@ -303,6 +438,8 @@ def pool_select(db, ends):
     db.execute("DELETE FROM pool")
     db.execute("DELETE FROM pool_duplicates")
     db.execute("DELETE FROM pool_excluded")
+    db.execute("DELETE FROM pool_implausible")
+    ceil = ceiling(db)
     listing = dict(db.execute("SELECT code, listing FROM symbols"))
     why = {c: not_stock(t, n) for c, t, n in db.execute("SELECT code, ticker, name FROM symbols")}
     excluded = {}
@@ -312,6 +449,9 @@ def pool_select(db, ends):
                                      "WHERE month_end = ? ORDER BY median_dv DESC", (e,)):
             if why.get(c):
                 excluded[c] = excluded.get(c, 0) + 1
+                continue
+            if m > ceil.get(e, float("inf")):
+                db.execute("INSERT INTO pool_implausible VALUES (?,?,?,?)", (e, c, m, ceil[e]))
                 continue
             cand.append((c, m, t, w))
             if len(cand) >= POOL_SIZE + 200:
@@ -336,8 +476,9 @@ def pool_select(db, ends):
     db.commit()
     n, codes_ever = db.execute("SELECT count(*), count(DISTINCT code) FROM pool").fetchone()
     nd = db.execute("SELECT count(*) FROM pool_duplicates").fetchone()[0]
-    log.info("pool: %d rows, %d codes ever ranked, %d duplicate rows set aside",
-             n, codes_ever, nd)
+    ni, ci = db.execute("SELECT count(*), count(DISTINCT code) FROM pool_implausible").fetchone()
+    log.info("pool: %d rows, %d codes ever ranked, %d duplicate rows set aside, %d rows "
+             "(%d codes) above the ceiling set aside", n, codes_ever, nd, ni, ci)
 
 
 NAME_DROP = {"inc", "corp", "corporation", "co", "company", "companies", "cos", "ltd",
@@ -582,9 +723,15 @@ CREATE TABLE splits (code TEXT NOT NULL, date TEXT NOT NULL, ratio REAL NOT NULL
 CREATE TABLE securities (code TEXT PRIMARY KEY, ticker TEXT NOT NULL, name TEXT,
     exchange TEXT, type TEXT, isin TEXT, listing TEXT, roles TEXT NOT NULL,
     first_date TEXT, last_date TEXT, bars INTEGER, delisted INTEGER NOT NULL,
-    delisting_date TEXT, adr INTEGER NOT NULL);
+    delisting_date TEXT, adr INTEGER NOT NULL, ac_capped INTEGER NOT NULL,
+    price_jumps INTEGER NOT NULL);
 CREATE TABLE pool (month_end TEXT NOT NULL, rank INTEGER NOT NULL, code TEXT NOT NULL,
     median_dv REAL NOT NULL, traded INTEGER NOT NULL, PRIMARY KEY (month_end, rank));
+CREATE TABLE split_volume (code TEXT NOT NULL, date TEXT NOT NULL, ratio REAL NOT NULL,
+    bars_before INTEGER NOT NULL, bars_after INTEGER NOT NULL, step REAL,
+    applied INTEGER NOT NULL, basis TEXT NOT NULL, PRIMARY KEY (code, date));
+CREATE TABLE pool_implausible (month_end TEXT NOT NULL, code TEXT NOT NULL,
+    median_dv REAL NOT NULL, ceiling REAL NOT NULL, PRIMARY KEY (month_end, code));
 CREATE TABLE pool_duplicates (month_end TEXT NOT NULL, code TEXT NOT NULL,
     same_as TEXT NOT NULL, median_dv REAL NOT NULL, PRIMARY KEY (month_end, code));
 CREATE TABLE pool_excluded (code TEXT PRIMARY KEY, reason TEXT NOT NULL,
@@ -642,6 +789,10 @@ def cmd_build(a, db):
     out.execute("INSERT INTO pool SELECT * FROM w.pool")
     out.execute("INSERT INTO pool_duplicates SELECT * FROM w.pool_duplicates")
     out.execute("INSERT INTO pool_excluded SELECT * FROM w.pool_excluded")
+    out.execute("INSERT INTO pool_implausible SELECT * FROM w.pool_implausible")
+    # in-sample splits only; later splits' verdicts stay in the work db
+    out.execute("INSERT INTO split_volume SELECT v.* FROM w.split_volume v JOIN want USING "
+                "(code) WHERE v.date BETWEEN ? AND ?", (START, END))
     # membership: inclusive end, split at each index's reliable-from date
     reliable = dict(db.execute("SELECT idx, reliable_from FROM m.coverage"))
     prev_day = {d: days[i - 1] for i, d in enumerate(days) if i}
@@ -683,9 +834,11 @@ def cmd_build(a, db):
         first, last, n = out.execute("SELECT min(date), max(date), count(*) FROM daily "
                                      "WHERE code = ?", (c,)).fetchone()
         adr = int(bool(s[1] and re.search(ADR_RE, s[1], re.I)))
-        out.execute("INSERT INTO securities VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        capped = out.execute("SELECT count(*) FROM daily WHERE code = ? AND ac >= ?",
+                             (c, AC_CAP)).fetchone()[0]
+        out.execute("INSERT INTO securities VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (c, *s, ",".join(sorted(roles[c])), first, last, n,
-                     int(s[5] == "delisted"), None, adr))
+                     int(s[5] == "delisted"), None, adr, capped, price_jumps(out, c)))
     # IG: snapshots generated and downloaded on or before END
     out.execute("ATTACH ? AS r", (str(rdb),))
     out.execute("INSERT INTO ig SELECT g.code, g.ig_code, g.renamed_on, g.download_date, "
@@ -704,7 +857,8 @@ def cmd_build(a, db):
     out.execute("DETACH w")
     ok = run_start_checks(out) & run_full_checks(out, days)
     info = {"built_at": now(), "eodhd2_commit": sha, "request": "sf1 proposals/eodhd2-sf1.md",
-            "part": "full in-sample: items 1-4, 6-9 (item 5, market cap, isn't on our plan)",
+            "part": "full in-sample: items 1-4, 6-9 (item 5, market cap, isn't on our plan); "
+                    "pool rebuilt for the follow-up of 2027-01-02 (dollar volume)",
             "in_sample": f"{START}..{END}",
             "bars": "EODHD /api/eod as served, not padded; ac split- and dividend-adjusted; "
                     "vo split-adjusted (to the fetch date)",
@@ -712,8 +866,12 @@ def cmd_build(a, db):
                          f"(current and delisted lists, any exchange; warrants, units, rights, "
                          f"preferred lines out, see pool_excluded) by median real dollar volume "
                          f"over {WINDOW} sessions, a session without a bar counting as zero; "
-                         "real dollar volume = cl x vo / product of later split ratios (EODHD "
-                         "splits to the fetch date); identical series ranked once "
+                         "real dollar volume = cl x vo / product of the later split ratios "
+                         "EODHD's vo is adjusted for (split_volume: forward splits always; "
+                         "reverse splits of 4:1 or more only if the volume steps across them, "
+                         "and not if that puts the code above the largest S&P 500 or "
+                         "Nasdaq-100 member's figure); a code-month still above that is set "
+                         "aside (pool_implausible); identical series ranked once "
                          "(pool_duplicates)",
             "sessions": "SPY's bar dates (4,903 sessions 2006-01-03..2025-06-30)",
             "lists_fetched_at": ";".join(f"{k}={v}" for k, v in db.execute(
@@ -737,6 +895,24 @@ def cmd_build(a, db):
     os.chmod(out_path, 0o444)
     print("checks:", "all passed" if ok else "FAILED (see checks table)")
     return 0 if ok else 1
+
+
+AC_CAP = 999999.9999   # EODHD's largest ac: an adjustment that overflowed
+JUMP = 10              # a one-day close move this size either way, not a split
+
+
+def price_jumps(out, code):
+    """One-day close moves of JUMP x or more either way that no split on that date
+    explains: a price-scale change in EODHD's series, or a split it didn't record."""
+    spl = dict(out.execute("SELECT date, ratio FROM splits WHERE code = ?", (code,)))
+    n, prev = 0, None
+    for d, cl in out.execute("SELECT date, cl FROM daily WHERE code = ? AND cl > 0 "
+                             "ORDER BY date", (code,)):
+        if prev is not None:
+            f = prev / cl / spl.get(d, 1)
+            n += f >= JUMP or f <= 1 / JUMP
+        prev = cl
+    return n
 
 
 def build_bar_gaps(out, db, days, pos):
@@ -808,6 +984,7 @@ def run_full_checks(out, days):
 
     # No hold-out: every date column of every table
     date_cols = {"daily": ["date"], "splits": ["date"], "pool": ["month_end"],
+                 "split_volume": ["date"], "pool_implausible": ["month_end"],
                  "pool_duplicates": ["month_end"], "membership": ["from_date", "to_date"],
                  "membership_spans": ["from_date", "to_date"],
                  "bar_gaps": ["month_end", "from_date", "to_date"],
@@ -837,6 +1014,39 @@ def run_full_checks(out, days):
     add("pool size", "pool", all(n == POOL_SIZE == d for _, n, d in counts),
         f"{len(counts)} month ends {counts[0][0]}..{counts[-1][0]}, all {POOL_SIZE}: "
         f"{all(n == POOL_SIZE for _, n, _ in counts)}")
+    # sf1's follow-up (2027-01-02): no pool figure above the largest index member's
+    ceil = {}
+    for idx in ("spx", "ndx"):
+        for e, mx in out.execute(
+                "SELECT p.month_end, max(p.median_dv) FROM pool p JOIN membership m ON "
+                "m.code = p.code AND m.idx = ? AND p.month_end BETWEEN m.from_date AND "
+                "m.to_date GROUP BY 1", (idx,)):
+            ceil.setdefault(idx, {})[e] = mx
+    both = {e: max(ceil["spx"].get(e, 0), ceil["ndx"].get(e, 0)) for e in ceil["spx"]}
+    over = [(e, c, m) for e, c, m in out.execute("SELECT month_end, code, median_dv FROM pool")
+            if m > both.get(e, float("inf"))]
+    add("no pool median_dv above the largest S&P 500 or Nasdaq-100 member's", "pool",
+        not over, f"{len(over)} rows" + (": " + ", ".join(f"{e} {c}" for e, c, _ in over[:10])
+                                          if over else ""))
+    over_spx = out.execute("SELECT p.code, count(*), min(p.month_end), max(p.month_end) FROM "
+                           "pool p WHERE p.median_dv > (SELECT max(q.median_dv) FROM pool q "
+                           "JOIN membership m ON m.code = q.code AND m.idx = 'spx' AND "
+                           "q.month_end BETWEEN m.from_date AND m.to_date WHERE q.month_end = "
+                           "p.month_end) GROUP BY 1").fetchall()
+    add("pool median_dv above the largest S&P 500 member's (information)", "pool", True,
+        "; ".join(f"{c}: {n} months {a}..{b}" for c, n, a, b in over_spx) or "none")
+    r = out.execute("SELECT rank FROM pool WHERE code = 'AAPL.US' AND month_end "
+                    "LIKE '2012-04%'").fetchone()
+    add("AAPL in the top 5, April 2012", "pool", r is not None and r[0] <= 5,
+        f"rank {r[0] if r else None}")
+    top = out.execute(
+        "SELECT p.month_end, p.code, p.median_dv / x.mx, s.name, s.exchange FROM pool p "
+        "JOIN (SELECT q.month_end, max(q.median_dv) mx FROM pool q JOIN membership m ON "
+        "m.code = q.code AND m.idx = 'spx' AND q.month_end BETWEEN m.from_date AND m.to_date "
+        "GROUP BY 1) x USING (month_end) JOIN securities s ON s.code = p.code "
+        "ORDER BY 3 DESC LIMIT 20").fetchall()
+    add("20 largest median_dv / largest S&P 500 member's (information)", "pool", True,
+        "; ".join(f"{e} {c} {q:.2f} ({n}, {x})" for e, c, q, n, x in top))
     # Membership counts on each month's first session, and every member has a bar
     firsts = [d for p, d in zip(["0000-00"] + [x[:7] for x in days], days) if p != d[:7]]
     for idx, lo_n, hi_n, frm in (("spx", 500, 505, "2011-01-01"), ("ndx", 100, 107,
