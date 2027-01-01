@@ -275,8 +275,8 @@ def split_factors(dates, splits):
 #   side) are applied, as EODHD did for listed stocks after 2025-06-30 (LCID,
 #   AMCR, checked);
 # - then the ceiling: a reverse split is dropped while applying it puts the code
-#   above the largest S&P 500 or Nasdaq-100 member's median_dv in a month
-#   (ceiling_guard). A code-month still above it after that is set aside from
+#   above the largest S&P 500 member's median_dv in a month while not itself an
+#   index member (ceiling_guard). A code-month still above it is set aside from
 #   the pool (pool_implausible): EODHD's prices are wrong there (prices at its
 #   1,000,000 cap, a dead company's code carrying another price scale).
 STEP_BARS, STEP_MIN_BARS = 20, 10
@@ -348,34 +348,41 @@ def code_dv(db, code, days, pos, ends, end_pos):
             for e, m, t, w in zip(ends, med, traded, tot) if m > 0], int((idx < 0).sum())
 
 
-def ceiling(db, idxs=("spx", "ndx")):
-    """{month_end: the largest index member's median_dv} (membership from `map`).
-    Both indexes by default: TSLA out-traded every S&P 500 member in 2020 while
-    only in the Nasdaq-100."""
-    q = ",".join("?" * len(idxs))
-    return dict(db.execute(
+def ceiling(db):
+    """({month_end: the largest S&P 500 member's median_dv}, {(code, month_end)} of
+    index members). A member may exceed the ceiling (TSLA out-traded every S&P 500
+    member in 2020, in the Nasdaq-100 only); nothing else may."""
+    ceil = dict(db.execute(
         "SELECT d.month_end, max(d.median_dv) FROM dv_month d JOIN membership m "
-        f"ON m.code = d.code AND m.idx IN ({q}) AND d.month_end BETWEEN m.from_date "
-        "AND m.to_date GROUP BY d.month_end", idxs))
+        "ON m.code = d.code AND m.idx = 'spx' AND d.month_end BETWEEN m.from_date "
+        "AND m.to_date GROUP BY d.month_end"))
+    members = set(db.execute(
+        "SELECT DISTINCT d.code, d.month_end FROM dv_month d JOIN membership m "
+        "ON m.code = d.code AND d.month_end BETWEEN m.from_date AND m.to_date"))
+    return ceil, members
+
+
+def above(ceil, members, code, e, m):
+    return m > ceil.get(e, float("inf")) and (code, e) not in members
 
 
 def ceiling_guard(db, days, pos, ends, end_pos):
     """Drop applied reverse splits, smallest ratio first, while a code has a month
     above the ceiling; the ceiling is recomputed until nothing changes."""
     for _ in range(5):
-        ceil = ceiling(db)
+        ceil, members = ceiling(db)
         if not ceil:
             log.warning("ceiling: no membership in the work db (run map): not applied")
             return
         over = sorted({c for c, e, m in db.execute(
-            "SELECT code, month_end, median_dv FROM dv_month") if m > ceil.get(e, float("inf"))})
+            "SELECT code, month_end, median_dv FROM dv_month") if above(ceil, members, c, e, m)})
         if not over:
             return
         changed = 0
         for code in over:
             while True:
                 bad = [e for c, e, m, t, w in code_dv(db, code, days, pos, ends, end_pos)[0]
-                       if m > ceil.get(e, float("inf"))]
+                       if above(ceil, members, c, e, m)]
                 if not bad:
                     break
                 cand = db.execute("SELECT date, ratio FROM split_volume WHERE code = ? "
@@ -439,7 +446,7 @@ def pool_select(db, ends):
     db.execute("DELETE FROM pool_duplicates")
     db.execute("DELETE FROM pool_excluded")
     db.execute("DELETE FROM pool_implausible")
-    ceil = ceiling(db)
+    ceil, members = ceiling(db)
     listing = dict(db.execute("SELECT code, listing FROM symbols"))
     why = {c: not_stock(t, n) for c, t, n in db.execute("SELECT code, ticker, name FROM symbols")}
     excluded = {}
@@ -450,7 +457,7 @@ def pool_select(db, ends):
             if why.get(c):
                 excluded[c] = excluded.get(c, 0) + 1
                 continue
-            if m > ceil.get(e, float("inf")):
+            if above(ceil, members, c, e, m):
                 db.execute("INSERT INTO pool_implausible VALUES (?,?,?,?)", (e, c, m, ceil[e]))
                 continue
             cand.append((c, m, t, w))
@@ -869,9 +876,9 @@ def cmd_build(a, db):
                          "real dollar volume = cl x vo / product of the later split ratios "
                          "EODHD's vo is adjusted for (split_volume: forward splits always; "
                          "reverse splits of 4:1 or more only if the volume steps across them, "
-                         "and not if that puts the code above the largest S&P 500 or "
-                         "Nasdaq-100 member's figure); a code-month still above that is set "
-                         "aside (pool_implausible); identical series ranked once "
+                         "and not if that puts the code above the largest S&P 500 member's "
+                         "figure while not an index member itself); a code-month still above "
+                         "that is set aside (pool_implausible); identical series ranked once "
                          "(pool_duplicates)",
             "sessions": "SPY's bar dates (4,903 sessions 2006-01-03..2025-06-30)",
             "lists_fetched_at": ";".join(f"{k}={v}" for k, v in db.execute(
@@ -1025,9 +1032,10 @@ def run_full_checks(out, days):
         for idx, f, t in mem.get(c, ()):
             if f <= e <= t and m > ceil[idx].get(e, 0):
                 ceil[idx][e] = m
-    both = {e: max(ceil["spx"].get(e, 0), ceil["ndx"].get(e, 0)) for e, _, _ in pool_rows}
-    over = [(e, c) for e, c, m in pool_rows if m > both[e]]
-    add("no pool median_dv above the largest S&P 500 or Nasdaq-100 member's", "pool",
+    is_mem = {(c, e) for e, c, _ in pool_rows for _, f, t in mem.get(c, ()) if f <= e <= t}
+    over = [(e, c) for e, c, m in pool_rows
+            if m > ceil["spx"].get(e, float("inf")) and (c, e) not in is_mem]
+    add("no pool median_dv above the largest S&P 500 member's, except index members", "pool",
         not over, f"{len(over)} rows" + (": " + ", ".join(f"{e} {c}" for e, c in over[:10])
                                           if over else ""))
     over_spx = {}
