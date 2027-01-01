@@ -2975,6 +2975,56 @@ for splits after the in-sample end too).
   only for pure renames (ratio 1, no cash). The view itself is unchanged; any
   extract that uses it should do the same.
 
+### sf1's pool: EODHD's volume isn't always split-adjusted (2027-01-02)
+**Follow-up from sf1:** the delivered pool's top ranks were OTC penny stocks
+with impossible dollar volumes (SONG at $36 quadrillion a day, AAPL 52nd in
+April 2012). Dividing `vo` by every later split assumed EODHD adjusts volume
+for all of them (true for AAPL and NVDA). For SONG it adjusts for none: its
+2012 `vo` is shares as traded despite four later reverse splits with a
+product of about 1e-13.
+
+**Found:**
+- **Reverse splits are often left unadjusted, even on large listed stocks:**
+  E*TRADE's 1-for-10 (2010), Sun's 1-for-4 (2007) and Rite Aid's 1-for-20
+  (2019) carry raw volume before the split. Dollar volume is continuous
+  across each.
+- **Forward splits are adjusted:** AAPL, NVDA and BRK-B in sample, and NFLX,
+  BKNG, KLAC and NOW after 2025-06-30 (their 2025 `vo` is about the split
+  ratio times what traded). LCID's and AMCR's reverse splits after 2025-06-30
+  are adjusted too.
+- **The step test** (`cl` x `vo` across the split: a level if raw, a step of
+  1/ratio if adjusted) is noisy. Trading moves the 20-day median by tens of
+  percent, and more at the events that come with splits: BRK-B's 50:1 with
+  its S&P inclusion tests "raw" (0.43) though its volume is adjusted. It
+  also tests Weatherford's 2019 bankruptcy exchange as "adjusted".
+- **Some series are junk, whatever the splits:** prices at EODHD's
+  1,000,000 cap, a Colombian stock in pesos (CELSIA), a dead company's code
+  carrying another security's prices years later (Longs Drug 2015-2022,
+  Vintage Petroleum 2018-2022). About 400 pool codes have a one-day close
+  move of 10x or more that no recorded split explains. Some are real events
+  (Macquarie's 2021 distribution, Chemtura's exit from bankruptcy) or splits
+  EODHD didn't record.
+
+**Decisions** (`split_volume` in the builder):
+- forward splits always applied;
+- reverse splits under 4:1 applied untested;
+- larger reverse splits applied only if the step test says adjusted;
+  untestable ones (after 2025-06-30, or too few bars) applied;
+- a reverse split is dropped if applying it puts the code above the largest
+  S&P 500 member's median dollar volume that month, unless the code is itself
+  an index member then. Members are exempt because TSLA (Nasdaq-100 only)
+  out-traded every S&P 500 member in 2020. A first version took the ceiling
+  over both indexes instead, and junk series (SBER, Longs Drug) then passed in
+  the months TSLA raised it;
+- a code-month still above that ceiling is set aside from the pool
+  (`pool_implausible`);
+- `securities` flags `ac_capped` (bars at EODHD's 999999.9999) and
+  `price_jumps` (unexplained 10x one-day moves). Whether to drop flagged
+  codes is sf1's call, not a pool rule.
+
+Only in-sample splits' verdicts go into the extract; later ones are applied
+but not listed (hold-out dates).
+
 ### Cboe's files relayed from venus (2026-12-31)
 **Request (copytrade, `proposals/cboe-relay-for-eodhd2.md`; Ian's option 3,
 2026-12-30):** Cboe's website refuses mars with HTTP 403 since 2026-12-29

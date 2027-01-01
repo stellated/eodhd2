@@ -70,6 +70,11 @@ adjusts `vo` and `ac` for every split and dividend up to the fetch date
 
 ## Part 2: `sf1_insample_2026-12-31.db` (items 1-4, 6-9)
 
+**Superseded by `sf1_insample_2027-01-02.db`** (below): the pool's dollar
+volume was wrong for codes whose volume EODHD doesn't adjust for splits.
+Everything else here applies to both files unless the rebuilt section says
+otherwise.
+
 Built from commit 214f090. Bars cover every pool and member code, plus Farmer's
 20 and SPY/QQQ/RSP: 4,016 codes and 12,082,961 bars. Part 1's columns and notes
 apply unchanged. Item 5 (market cap) isn't on our plan.
@@ -237,3 +242,102 @@ removal took effect.
   among large stocks, but the pool can't see them.
 - **Bars cover each code's whole in-sample life,** not just its membership plus
   60 sessions (item 3), and not just the months it ranks.
+
+## Part 2 rebuilt: `sf1_insample_2027-01-02.db` (sf1's follow-up of 2027-01-02)
+
+Built from commit cc64783. Same tables, rules and sources as part 2, except
+the pool's dollar volume and what follows from it: `pool`, `pool_duplicates`,
+the pool rows of `bar_gaps`, and which codes have bars (3,663 codes,
+11,308,856 bars, 2,250 in-sample splits). Membership and IG are unchanged; IG
+has 656,651 rows for 2,065 codes because the set of codes in the file changed.
+
+### What was wrong
+
+Part 2 divided `cl` x `vo` by every later split, assuming EODHD adjusts `vo`
+for all of them. For many reverse splits it doesn't: `vo` before the split is
+shares as traded. SONG's 2012 volume is unadjusted for its three later
+reverse splits (2016, 2024, 2025; product about 1.6e-13), so its dollar volume came out at $36
+quadrillion a day. E*TRADE's 1-for-10 (2010), Sun's 1-for-4 (2007) and Rite
+Aid's 1-for-20 (2019) are the same. Forward splits are adjusted (AAPL, NVDA,
+BRK-B checked).
+
+### Which splits are divided out (`split_volume`)
+
+Across a split `cl` steps by 1/ratio whatever `vo` does. So the median
+`cl` x `vo` of the 20 traded bars on each side keeps its level if `vo` is as
+traded, and steps by 1/ratio if `vo` is adjusted. `step` = log(after/before) /
+log(1/ratio): about 0 as traded, about 1 adjusted. Trading moves that median
+by tens of percent, and by more at the events that come with splits (BRK-B's
+50:1, with its S&P inclusion, tests 0.43 though its `vo` is adjusted). So:
+
+| Split | Rule | In-sample rows |
+|---|---|---|
+| forward | divided out | 1,227 |
+| reverse under 4:1 | divided out, untested | 134 (+1 dropped) |
+| reverse 4:1 or more, `step` >= 0.5 | divided out | 482 (+18 dropped) |
+| reverse 4:1 or more, `step` < 0.5 | not divided out | 286 |
+| reverse 4:1 or more, under 10 traded bars on a side | divided out | 97 (+4 dropped) |
+| ratio 1 | no effect | 1 |
+
+**Dropped:** a reverse split isn't divided out if that puts the code above
+the largest S&P 500 member's median dollar volume in a month, unless the code
+is itself an S&P 500 or Nasdaq-100 member then. 23 in-sample rows, with
+`basis` ending "dropped: above the ceiling".
+
+Splits after 2025-06-30 follow the same rules (reverse ones as untestable),
+but aren't listed: their dates are hold-out. `median_dv` remains the figure to
+use, not a recomputation from the file.
+
+### Series EODHD prices wrongly
+
+Some series are wrong whatever their splits. Examples are prices at EODHD's
+1,000,000 cap, a Colombian stock in pesos (CELSIA), and a dead company's code
+carrying junk prices years later (Longs Drug 2015-2022, Vintage Petroleum
+2018-2022). Two things handle this:
+- **`pool_implausible`:** a code-month still above the largest S&P 500
+  member's figure, not being an index member, is set aside. 632 rows, 29
+  codes.
+- **Flags in `securities`:**
+  - `ac_capped`: bars whose `ac` is EODHD's 999999.9999, an adjustment that
+    overflowed. 59 codes, all in the pool.
+  - `price_jumps`: one-day close moves of 10x or more either way that no
+    split on that date explains. 398 codes, 397 of them in the pool, with
+    9,967 pool rows. Most are junk or price-scale changes, but some are real
+    (Macquarie's 2021 distribution, Chemtura's exit from bankruptcy) or
+    splits EODHD didn't record.
+
+  Neither flag removes a code from the pool: that's sf1's choice.
+
+Milder junk still ranks. April 2012's top five are AAPL, NGHT_old, CMPC
+(CompuCom, gone since 2004), TNT and CNG; only CMPC has no `price_jumps`
+flag.
+
+### Result
+
+- **Pool:** 3,646 codes rank at some point; 29,341 of the 232,000 pool rows
+  differ from part 2's pool.
+- **Delisted today:** 1,915 codes (524 of March 2006's 1,000, 47 of June
+  2025's).
+- **Exchanges:** 337 OTC or Pink (part 2: 798), and 30 where EODHD gives only
+  "US".
+- **ADR-named:** 112.
+- **Rank 1,000's median dollar volume:** $23.2m in 2006-03 and $70.4m in
+  2025-06; the lowest is $21.9m.
+- **Overlap with the S&P 500 from 2011:** 460-501 mapped members in the pool
+  each month end, 485 (97%) on average (part 2: 470, 93.5%).
+- **Duplicates and exclusions:** 4,507 duplicate rows (116 codes), and 61
+  codes in `pool_excluded`.
+- **`bar_gaps`:** 777 pool rows, 12,577 sessions.
+
+### Acceptance checks
+
+All of eodhd2's checks pass, including three new ones:
+- no pool `median_dv` above the largest S&P 500 member's, except index members
+  (0 rows);
+- AAPL in the top 5 in April 2012 (rank 1);
+- the 20 largest ratios to the largest S&P 500 member, listed for eyeballing.
+
+sf1's `check_extract.py` passes everything except its new S&P 500 check. That
+fails on 6 rows, all index members and genuine: TSLA 2020-07 to 2020-11 (up
+to 1.61x Apple; in the Nasdaq-100, joined the S&P 500 in December 2020) and
+GOOGL 2006-06 (Google's own class A, 1.02x the S&P 500 member code).
