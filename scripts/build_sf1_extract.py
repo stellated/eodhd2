@@ -1014,39 +1014,38 @@ def run_full_checks(out, days):
     add("pool size", "pool", all(n == POOL_SIZE == d for _, n, d in counts),
         f"{len(counts)} month ends {counts[0][0]}..{counts[-1][0]}, all {POOL_SIZE}: "
         f"{all(n == POOL_SIZE for _, n, _ in counts)}")
-    # sf1's follow-up (2027-01-02): no pool figure above the largest index member's
-    ceil = {}
-    for idx in ("spx", "ndx"):
-        for e, mx in out.execute(
-                "SELECT p.month_end, max(p.median_dv) FROM pool p JOIN membership m ON "
-                "m.code = p.code AND m.idx = ? AND p.month_end BETWEEN m.from_date AND "
-                "m.to_date GROUP BY 1", (idx,)):
-            ceil.setdefault(idx, {})[e] = mx
-    both = {e: max(ceil["spx"].get(e, 0), ceil["ndx"].get(e, 0)) for e in ceil["spx"]}
-    over = [(e, c, m) for e, c, m in out.execute("SELECT month_end, code, median_dv FROM pool")
-            if m > both.get(e, float("inf"))]
+    # sf1's follow-up (2027-01-02): no pool figure above the largest index member's.
+    # Ceilings computed once in Python (membership has no index on code).
+    mem = {}
+    for idx, code, f, t in out.execute("SELECT idx, code, from_date, to_date FROM membership"):
+        mem.setdefault(code, []).append((idx, f, t))
+    pool_rows = out.execute("SELECT month_end, code, median_dv FROM pool").fetchall()
+    ceil = {"spx": {}, "ndx": {}}
+    for e, c, m in pool_rows:
+        for idx, f, t in mem.get(c, ()):
+            if f <= e <= t and m > ceil[idx].get(e, 0):
+                ceil[idx][e] = m
+    both = {e: max(ceil["spx"].get(e, 0), ceil["ndx"].get(e, 0)) for e, _, _ in pool_rows}
+    over = [(e, c) for e, c, m in pool_rows if m > both[e]]
     add("no pool median_dv above the largest S&P 500 or Nasdaq-100 member's", "pool",
-        not over, f"{len(over)} rows" + (": " + ", ".join(f"{e} {c}" for e, c, _ in over[:10])
+        not over, f"{len(over)} rows" + (": " + ", ".join(f"{e} {c}" for e, c in over[:10])
                                           if over else ""))
-    over_spx = out.execute("SELECT p.code, count(*), min(p.month_end), max(p.month_end) FROM "
-                           "pool p WHERE p.median_dv > (SELECT max(q.median_dv) FROM pool q "
-                           "JOIN membership m ON m.code = q.code AND m.idx = 'spx' AND "
-                           "q.month_end BETWEEN m.from_date AND m.to_date WHERE q.month_end = "
-                           "p.month_end) GROUP BY 1").fetchall()
+    over_spx = {}
+    for e, c, m in pool_rows:
+        if m > ceil["spx"].get(e, float("inf")):
+            over_spx.setdefault(c, []).append(e)
     add("pool median_dv above the largest S&P 500 member's (information)", "pool", True,
-        "; ".join(f"{c}: {n} months {a}..{b}" for c, n, a, b in over_spx) or "none")
+        "; ".join(f"{c}: {len(v)} months {min(v)}..{max(v)}" for c, v in sorted(
+            over_spx.items())) or "none")
     r = out.execute("SELECT rank FROM pool WHERE code = 'AAPL.US' AND month_end "
                     "LIKE '2012-04%'").fetchone()
     add("AAPL in the top 5, April 2012", "pool", r is not None and r[0] <= 5,
         f"rank {r[0] if r else None}")
-    top = out.execute(
-        "SELECT p.month_end, p.code, p.median_dv / x.mx, s.name, s.exchange FROM pool p "
-        "JOIN (SELECT q.month_end, max(q.median_dv) mx FROM pool q JOIN membership m ON "
-        "m.code = q.code AND m.idx = 'spx' AND q.month_end BETWEEN m.from_date AND m.to_date "
-        "GROUP BY 1) x USING (month_end) JOIN securities s ON s.code = p.code "
-        "ORDER BY 3 DESC LIMIT 20").fetchall()
+    names = {c: (n, x) for c, n, x in out.execute("SELECT code, name, exchange FROM securities")}
+    top = sorted(((m / ceil["spx"][e], e, c) for e, c, m in pool_rows if e in ceil["spx"]),
+                 reverse=True)[:20]
     add("20 largest median_dv / largest S&P 500 member's (information)", "pool", True,
-        "; ".join(f"{e} {c} {q:.2f} ({n}, {x})" for e, c, q, n, x in top))
+        "; ".join(f"{e} {c} {q:.2f} ({names[c][0]}, {names[c][1]})" for q, e, c in top))
     # Membership counts on each month's first session, and every member has a bar
     firsts = [d for p, d in zip(["0000-00"] + [x[:7] for x in days], days) if p != d[:7]]
     for idx, lo_n, hi_n, frm in (("spx", 500, 505, "2011-01-01"), ("ndx", 100, 107,
